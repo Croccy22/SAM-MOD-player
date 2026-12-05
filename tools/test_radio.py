@@ -362,6 +362,28 @@ def demo_tests():
             stopped = frames
             break
     ok &= check("demo: stops after 7 minutes", stopped is not None and 21000 <= stopped <= 21050 and m.memory[action] == 0, f"after {stopped} frames")
+
+    # the card's own MOD (MOD Remote's folders): the board's 0x13 after PLAYING lifts the limit
+    m.memory[action] = 9
+    call("radio.demo.start")
+    rx[:] = list(b"OK\r\n\x13")
+    frames, stopped = 0, None
+    while frames < 60000:                                   # 20 minutes
+        frames += 50
+        m.memory[countint] = (m.memory[countint] + 50) & 0xff
+        if not call("radio.demo.poll"):
+            stopped = frames
+            break
+    ok &= check("demo: full length (0x13): no 7-minute stop", stopped is None and not rx and m.memory[action] == 9, f"stopped after {stopped}")
+    call("radio.demo.start")                                # the next tune: the limit back
+    frames, stopped = 0, None
+    while frames < 22000:
+        frames += 50
+        m.memory[countint] = (m.memory[countint] + 50) & 0xff
+        if not call("radio.demo.poll"):
+            stopped = frames
+            break
+    ok &= check("demo: full length only for that tune", stopped is not None and 21000 <= stopped <= 21050, f"after {stopped} frames")
     return ok
 
 

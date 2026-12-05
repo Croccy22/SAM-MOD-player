@@ -762,6 +762,8 @@ radio.port.status:      equ 196
 radio.port.data:        equ 197
 radio.skip:             equ 0x10            ; from the board: the web page's Next (as N)
 radio.web.stop:         equ 0x12            ; from the board: the web page's Stop (as ESC)
+radio.full.length:      equ 0x13            ; from the board: one of the card's own MODs (MOD Remote's
+                                            ; folders): played to its end, no 7-minute limit
 
 radio.demo.start:
 
@@ -782,6 +784,8 @@ radio.demo.start:
     ld (song.position.max),a
     ld hl,0
     ld (@radio.frames),hl
+    xor a
+    ld (@radio.full),a              ; (the board says so after PLAYING)
     ld a,(countint)
     ld (@radio.last),a
     ld a,1                          ; (keys held from before: they count once let go)
@@ -815,6 +819,11 @@ radio.demo.poll:
     rra                             ; and FAV go by: the loader empties the
     jr nc,@radio.keys               ; buffer before its next command anyway)
     in a,(radio.port.data)
+    cp radio.full.length
+    jr nz,@radio.not.full
+    ld (@radio.full),a              ; (not 0)
+    jr @radio.keys
+ @radio.not.full:
     ld c,radio.action.next
     cp radio.skip
     jr z,@radio.web
@@ -874,10 +883,14 @@ radio.demo.poll:
     ld hl,(@radio.frames)
     add hl,de
     ld (@radio.frames),hl
+    ld a,(@radio.full)
+    or a
+    jr nz,@radio.long               ; the card's own MOD: to its end
     ld de,-radio.demo.max.frames
     add hl,de
     ld a,radio.action.ended
     jr c,@radio.stop                ; time's up
+ @radio.long:
     or 1
     ret
 
@@ -913,6 +926,7 @@ radio.demo.poll:
     ret
 
 @radio.frames:      defw 0
+@radio.full:        defb 0              ; not 0: no time limit (radio.full.length)
 @radio.last:        defb 0
 @radio.f.held:      defb 0
 @radio.n.held:      defb 0
