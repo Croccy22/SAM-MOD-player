@@ -450,6 +450,28 @@ def tracker_tests():
     ok &= check("radio: D on into rows played (after a jump back) ends it", radio(whole(3) + [(2, r) for r in range(64)], frm=2, row=20)[1] == 1)
     ok &= check("radio: the last position ends it", radio(whole(9), frm=9, length=10)[1] == 1)
     stale = whole(0) + whole(1)                             # the last tune's map, then a new tune (song.position.max 0)
+    # the map stays clear of the code the next tune's install runs (5 Dec 2026: the first version
+    # wrote over install.engine.low, and the SAM hung going on to the next tune)
+    m = z80.Z80Machine()
+    m.memory[0x8000:0x8000 + len(code)] = code[:0x8000]
+    lo, hi = ts["install.engine.low"] + 0x8000, ts["install.engine.end"] + 0x8000
+    before = bytes(m.memory[lo:hi])
+    m.memory[dpos], m.memory[pmax] = 2, 0
+    for p in range(128):
+        for r in range(64):
+            m.memory[pos], m.memory[ts["pattern.row"]] = p, r
+            m.sp = STACK - 2
+            m.memory[m.sp:m.sp + 2] = b"\xfe\xff"
+            m.pc = ts["row.mark"]
+            m.set_breakpoint(0xfffe)
+            while True:
+                m.run()
+                if m.pc == 0xfffe:
+                    break
+    lo_map, hi_map = ts["row.map.lo"], ts["row.map.hi"]
+    ok &= check("radio: every row marked, install.engine.low untouched", bytes(m.memory[lo:hi]) == before)
+    ok &= check("radio: both halves of the map full", all(m.memory[lo_map + i] == 0xff for i in range(512)) and all(m.memory[hi_map + i] == 0xff for i in range(512)))
+    ok &= check("radio: nothing marked past the map's halves", m.memory[hi_map + 512] != 0xff or hi_map + 512 >= 0xbfc0)
     ok &= check("radio: a new tune's first row clears the last tune's map", radio([(0, 0)] , frm=0, fresh=True) == (1, 0, 0) and radio(stale + [(0, 0)], jump_to=1, row=0, fresh=True)[1] == 1, "")
     return ok
 

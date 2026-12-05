@@ -50,29 +50,44 @@ tracker.engine:         defb 0              ; 1 = SAMantha (set by init)
 
 ;-------------------------------------------------------------------------------
 ; the Radio Station (disable.pos 2): the rows played, a bit each (8 bytes a
-; position), in the move buffer, which only install uses (before a tune plays).
-; (Here, in the room before pattern.table's alignment: the tracker is full.)
+; position), in two halves of the move buffer that nothing else uses while a
+; tune plays:
+; - positions 0-63: where init's lists were (conv.list, build.list, se.patch:
+;   used once, by tracker.init)
+; - positions 64-127: after install.engine.low (which every SAMantha install
+;   runs, so it must be left alone: 5 Dec 2026, the first version wrote over it
+;   and the next tune hung)
 ; song.position.max is 0 at a tune's start (radio.demo.start): the first row
-; clears the map.
+; clears the map. (Here, in the room before pattern.table's alignment: the
+; tracker is full.)
 
-row.map:    equ move.spc + 0x8000   ; (move.spc is assembled low, for install)
+row.map.lo:  equ conv.list                   ; (high addresses: the tracker plays high)
+row.map.hi:  equ install.engine.end + 0x8000
 
 row.mark:
 
     ld a,(song.position.max)
     or a
     jr nz,@cleared
-    ld hl,row.map
-    ld de,row.map + 1
-    ld bc,128 * 8 - 1
-    ld (hl),a
-    ldir
+    ld hl,row.map.lo
+    call @clear
+    ld hl,row.map.hi
+    call @clear
     inc a
     ld (song.position.max),a
  @cleared:
     call row.bit
     or (hl)
     ld (hl),a
+    ret
+
+ @clear:                            ; 512 bytes at hl to a (0)
+    ld d,h
+    ld e,l
+    inc de
+    ld bc,511
+    ld (hl),a
+    ldir
     ret
 
 row.bit:
@@ -93,7 +108,11 @@ row.bit:
     and 7
     or l
     ld l,a
-    ld de,row.map
+    ld de,row.map.lo
+    bit 1,h                 ; positions 64-127: the other half
+    jr z,@lo
+    ld de,row.map.hi - 512
+ @lo:
     add hl,de
     ld a,c
     and 7
@@ -1275,6 +1294,8 @@ install.engine.low:
 
  @engine.bug:   defb 0
 
+install.engine.end:
+
     org $ + 0x8000
 
 ;-------------------------------------------------------------------------------
@@ -1282,3 +1303,7 @@ install.engine.low:
     defs move.size - ( $ - conv.list )
 
     assert $ < 0xc000
+
+    ; the rows-played map's halves (row.mark) clear of the code that stays in use
+    assert row.map.lo + 512 <= install.engine.low + 0x8000
+    assert row.map.hi + 512 <= conv.list + move.size
