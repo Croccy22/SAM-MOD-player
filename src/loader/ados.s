@@ -187,6 +187,17 @@
     call @add.folder.hl
     call @radio.to.top
 
+ @list.lines:
+
+    ; the listing twice: folders and disk images first, then the MODs (owner,
+    ; 5 Dec 2026). Sorting a line is only text, so the first pass is quick; a
+    ; MOD is opened only when the second pass adds it.
+
+    ld hl,(@next)
+    ld (@lines),hl
+    ld a,1
+    ld (@pass),a
+
     @loop.lines:
 
         ld a,(loader.entries)
@@ -196,12 +207,15 @@
         ld hl,(@next)
         ld (@offset),hl
         call ib.line
-        jr z,@+listed
+        jr z,@+pass.done
         ld (@next),hl
 
         call @parse.line    ; -> a = 0 nothing, 1 folder, 2 file
         or a
         jr z,@-loop.lines
+        ld hl,@pass
+        cp (hl)
+        jr nz,@-loop.lines  ; not this pass's kind
         dec a
         jr nz,@is.file
 
@@ -211,6 +225,17 @@
      @is.file:
 
         call @add.mod
+        jr @-loop.lines
+
+     @pass.done:
+
+        ld hl,@pass
+        ld a,(hl)
+        inc (hl)
+        dec a
+        jr nz,@+listed      ; (after the second)
+        ld hl,(@lines)
+        ld (@next),hl
         jr @-loop.lines
 
  @listed:
@@ -897,6 +922,8 @@
 @offset:    defw 0
 @next:      defw 0
 @sam:       defb 0
+@lines:     defw 0          ; the first line after the path (both passes start there)
+@pass:      defb 0          ; 1 folders and disk images, 2 MODs
 
 ;-------------------------------------------------------------------------------
 @cfg.name:

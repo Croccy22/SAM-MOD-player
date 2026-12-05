@@ -412,9 +412,60 @@ def listing_tests():
     return ok
 
 
+def listing_order_tests():
+    """ados.s: a folder's folders and disk images listed before its MODs (5 Dec 2026)."""
+    ok = True
+    s = ready_sam(Esp())
+    m, a = s.m, s.ads
+    src, n = a["@ib.source"], a["@ib.len"]                      # as @prepare: ib.line into inst.buffer
+    m.memory[a["inst.buffer"]:a["inst.buffer"] + n] = bytes(m.memory[src:src + n])
+
+    def run(lines, room=27, before=0):
+        text = b"".join(b" " + l + b"\r" for l in lines) + b"\0"
+        m.memory[0x8000:0x8000 + len(text)] = text            # the captured listing (mod page)
+        m.memory[a["@next"]], m.memory[a["@next"] + 1] = 0x00, 0x80
+        m.memory[a["@sam"]] = 0
+        m.memory[a["loader.entries"]] = before
+        added = []
+        sp = STACK - 2
+        m.memory[sp], m.memory[sp + 1] = 0xfe, 0xff
+        m.sp, m.pc = sp, a["@list.lines"]
+        for b in (a["@add.folder"], a["@add.mod"], a["@listed"], 0xfffe):
+            m.set_breakpoint(b)
+        for _ in range(10000):
+            m.run()
+            if m.pc in (a["@add.folder"], a["@add.mod"]):
+                kind = "dir" if m.pc == a["@add.folder"] else "mod"
+                added.append((kind, s.peek_str(a["@name"], 40)))
+                m.memory[a["loader.entries"]] = min(255, m.memory[a["loader.entries"]] + 1)
+                ret = m.memory[m.sp] | m.memory[m.sp + 1] << 8      # as if added: return
+                m.sp += 2
+                m.pc = ret
+            elif m.pc in (a["@listed"], 0xfffe):
+                break
+        return added
+
+    lines = [b"ZEBRA.MOD  12345", b"ALPHA.MOD  2048", b"SUBDIR  <DIR>", b"BETA.MOD  100K", b"GAME.MGT  800K", b"OTHER  <DIR>"]
+    got = run(lines)
+    want = [("dir", "SUBDIR"), ("dir", "GAME.MGT"), ("dir", "OTHER"),
+            ("mod", "ZEBRA.MOD"), ("mod", "ALPHA.MOD"), ("mod", "BETA.MOD")]
+    ok &= check("listing order: folders and disk images first, then MODs, each as on the card", got == want, str(got))
+    got = run([b"A.MOD  1", b"B.MOD  1"])
+    ok &= check("listing order: MODs only", got == [("mod", "A.MOD"), ("mod", "B.MOD")], str(got))
+    got = run([b"D1  <DIR>", b"D2  <DIR>"])
+    ok &= check("listing order: folders only", got == [("dir", "D1"), ("dir", "D2")], str(got))
+    got = run([], before=2)
+    ok &= check("listing order: empty folder", got == [], str(got))
+    got = run([b"M%d.MOD  1" % i for i in range(30)] + [b"LAST  <DIR>"], before=3)
+    ok &= check("listing order: a full folder still shows its folder first, then MODs up to 27 lines",
+                got[0] == ("dir", "LAST") and len(got) == 24 and all(k == "mod" for k, _ in got[1:]), str(got[:3]) + "... %d" % len(got))
+    return ok
+
+
 def main():
     ok = loader_tests()
     ok &= listing_tests()
+    ok &= listing_order_tests()
     ok &= demo_tests()
     ok &= tracker_tests()
     print("ALL RADIO CHECKS PASS" if ok else "SOME RADIO CHECKS FAILED")
