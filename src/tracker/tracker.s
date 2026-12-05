@@ -48,6 +48,64 @@ tracker.engine:         defb 0              ; 1 = SAMantha (set by init)
 @init.tracker:  include "init.s"
 @install.mod:   include "install.mod.s"
 
+;-------------------------------------------------------------------------------
+; the Radio Station (disable.pos 2): the rows played, a bit each (8 bytes a
+; position), in the move buffer, which only install uses (before a tune plays).
+; (Here, in the room before pattern.table's alignment: the tracker is full.)
+; song.position.max is 0 at a tune's start (radio.demo.start): the first row
+; clears the map.
+
+row.map:    equ move.spc + 0x8000   ; (move.spc is assembled low, for install)
+
+row.mark:
+
+    ld a,(song.position.max)
+    or a
+    jr nz,@cleared
+    ld hl,row.map
+    ld de,row.map + 1
+    ld bc,128 * 8 - 1
+    ld (hl),a
+    ldir
+    inc a
+    ld (song.position.max),a
+ @cleared:
+    call row.bit
+    or (hl)
+    ld (hl),a
+    ret
+
+row.bit:
+
+ ; output: hl = the map's byte for song.position and pattern.row, a = its bit
+
+    ld a,(song.position)
+    ld l,a
+    ld h,0
+    add hl,hl
+    add hl,hl
+    add hl,hl               ; * 8
+    ld a,(pattern.row)
+    ld c,a
+    rrca
+    rrca
+    rrca
+    and 7
+    or l
+    ld l,a
+    ld de,row.map
+    add hl,de
+    ld a,c
+    and 7
+    ld b,a
+    inc b
+    ld a,%10000000
+ @bit:
+    rlca
+    djnz @-bit
+    ret
+
+
 ;===============================================================================
 ; tracker
 
@@ -249,6 +307,10 @@ tracker:
     call c4 + play.voice
 
  dskip:
+    ld a,(disable.pos)
+    cp 2
+    call z,row.mark         ; the Radio Station: this row has been played
+
     ld hl,pattern.row
     inc (hl)
 
@@ -306,14 +368,13 @@ tracker:
     bit 7,a
     jr nz,loop.time   ;reached song position 128
 
-    ld a,(disable.pos)  ; the Radio Station: back to a position already
-    cp 2                ; played (a "B" jump back) is the tune going round
-    jr nz,@not.radio    ; again, so it ends
-    ld a,(song.position.max)
-    cp (hl)
-    jr nc,play.status
-    ld a,(hl)
-    ld (song.position.max),a
+    ld a,(disable.pos)  ; the Radio Station: on to a row already played (a
+    cp 2                ; "B" or "D" back) is the tune going round again, so
+    jr nz,@not.radio    ; it ends. Not just an earlier position: some MODs
+    call row.bit        ; weave rows between positions with B and D, never
+    and (hl)            ; playing a row twice (5 Dec 2026)
+    ld hl,song.position
+    jr nz,play.status
  @not.radio:
     ld a,(hl)
 

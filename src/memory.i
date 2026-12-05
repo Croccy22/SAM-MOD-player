@@ -81,7 +81,8 @@ enable.burst:           equ var + 50    ; start burstplayer
 exit.burst:             equ var + 52    ; stop burstplayer and exit
 disable.pos:            equ var + 54    ; disable "B" command (jump) + looping
 mstatus:                equ var + 55    ; 0=playing, 1=stopped
-song.position.max:      equ var + 56    ; the Radio Station (disable.pos 2): furthest position played
+song.position.max:      equ var + 56    ; the Radio Station (disable.pos 2): 0 at a tune's start, then 1
+                                        ; (its map of rows played, tracker.s row.map, has been cleared)
 
 ; SAMantha - written by hooks in the tracker's channel routines (for
 ; every device), read once a frame by the engine runtime (burstplayer.s)

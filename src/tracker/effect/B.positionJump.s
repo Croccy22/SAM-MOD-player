@@ -2,7 +2,7 @@
  ; Effect B - Position Jump
  ;---------------------------------------------------------------
  ; disable.pos: 0 = jump, 1 = ignored (L), 2 = jump (the Radio Station:
- ; next.position ends the tune if that goes back)
+ ; next.position ends the tune if that lands on a row already played)
     ld a,(disable.pos)
     dec a
     ret z

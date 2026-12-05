@@ -413,13 +413,44 @@ def tracker_tests():
     ok &= check("tracker: on as before", step(3, 0) == (4, 0, 0), str(step(3, 0)))
     ok &= check("tracker: repeats at the end as before", step(9, 0)[:2] == (0, 0), str(step(9, 0)))
     ok &= check("tracker: L stops at the end as before", step(9, 1)[1] == 1, str(step(9, 1)))
-    ok &= check("radio: on, furthest kept", step(3, 2, maxp=3) == (4, 0, 4), str(step(3, 2, maxp=3)))
-    ok &= check("radio: a jump on is fine", step(3, 2, maxp=3, jumped_to=7) == (7, 0, 7), str(step(3, 2, maxp=3, jumped_to=7)))
-    ok &= check("radio: a jump back ends it", step(6, 2, maxp=6, jumped_to=2)[1] == 1, str(step(6, 2, maxp=6, jumped_to=2)))
-    ok &= check("radio: a jump to here ends it", step(6, 2, maxp=6, jumped_to=6)[1] == 1, str(step(6, 2, maxp=6, jumped_to=6)))
-    ok &= check("radio: back to the start ends it", step(6, 2, maxp=6, jumped_to=0)[1] == 1, str(step(6, 2, maxp=6, jumped_to=0)))
-    ok &= check("radio: the last position ends it", step(9, 2, maxp=9)[1] == 1, str(step(9, 2, maxp=9)))
-    ok &= check("radio: the first position on from 0", step(0, 2) == (1, 0, 1), str(step(0, 2)))
+    # the Radio Station: a tune ends on a row already played (5 Dec 2026: not just an earlier
+    # position; "Professional Tracker" weaves rows between positions 1 and 2 with B and D)
+    bpr = ts["pattern_break.row"]
+    def radio(played, jump_to=None, row=0, frm=5, length=84, fresh=True):
+        m = z80.Z80Machine()
+        m.memory[0x8000:0x8000 + len(code)] = code[:0x8000]
+        m.memory[ts["song.length"]] = length
+        m.memory[dpos], m.memory[mst] = 2, 0
+        if fresh:
+            m.memory[pmax] = 0
+        def call(entry):
+            m.sp = STACK - 2
+            m.memory[m.sp:m.sp + 2] = b"\xfe\xff"
+            m.pc = ts[entry]
+            m.set_breakpoint(0xfffe)
+            for _ in range(200000):
+                m.run()
+                if m.pc == 0xfffe:
+                    return
+            raise RuntimeError(entry)
+        for p, r in played:                                 # rows played: row.mark as dskip does
+            m.memory[pos], m.memory[ts["pattern.row"]] = p, r
+            call("row.mark")
+        m.memory[pos] = frm if jump_to is None else (jump_to - 1) & 0xff
+        m.memory[bpr] = row
+        call("next.position")
+        return m.memory[pos], m.memory[mst], m.memory[ts["pattern.row"]]
+    whole = lambda p: [(p, r) for r in range(64)]
+    pt = whole(0) + [(1, r) for r in range(10)] + [(2, r) for r in range(10)]
+    ok &= check("radio: B01 D10 to rows not played yet (Professional Tracker) plays on", radio(pt, jump_to=1, row=10) == (1, 0, 10), str(radio(pt, jump_to=1, row=10)))
+    ok &= check("radio: B back to a row played ends it", radio(pt, jump_to=1, row=5)[1] == 1, str(radio(pt, jump_to=1, row=5)))
+    ok &= check("radio: B00 back to the start ends it", radio(whole(0) + whole(1), jump_to=0)[1] == 1)
+    ok &= check("radio: on to the next position as normal", radio(whole(0) + whole(1), frm=1) == (2, 0, 0), str(radio(whole(0) + whole(1), frm=1)))
+    ok &= check("radio: a jump on is fine", radio(whole(0), jump_to=7) == (7, 0, 0))
+    ok &= check("radio: D on into rows played (after a jump back) ends it", radio(whole(3) + [(2, r) for r in range(64)], frm=2, row=20)[1] == 1)
+    ok &= check("radio: the last position ends it", radio(whole(9), frm=9, length=10)[1] == 1)
+    stale = whole(0) + whole(1)                             # the last tune's map, then a new tune (song.position.max 0)
+    ok &= check("radio: a new tune's first row clears the last tune's map", radio([(0, 0)] , frm=0, fresh=True) == (1, 0, 0) and radio(stale + [(0, 0)], jump_to=1, row=0, fresh=True)[1] == 1, "")
     return ok
 
 
