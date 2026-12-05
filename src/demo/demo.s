@@ -754,12 +754,14 @@ demo:
 ; radio.demo.max.frames; ESC stops the radio, N plays the next tune, F keeps
 ; this one. The loader is told which through radio.action, the board (its
 ; ESP32) through the comms port: PLAYING once loaded, FAV for F. The board's
-; web page can skip the tune too: the board sends radio.skip, taken as N.
+; web page can skip the tune or stop the radio too: the board sends
+; radio.skip (taken as N) or radio.web.stop (taken as ESC).
 
 radio.demo.max.frames:  equ 7 * 60 * 50     ; 7 minutes
 radio.port.status:      equ 196
 radio.port.data:        equ 197
 radio.skip:             equ 0x10            ; from the board: the web page's Next (as N)
+radio.web.stop:         equ 0x12            ; from the board: the web page's Stop (as ESC)
 
 radio.demo.start:
 
@@ -813,9 +815,15 @@ radio.demo.poll:
     rra                             ; and FAV go by: the loader empties the
     jr nc,@radio.keys               ; buffer before its next command anyway)
     in a,(radio.port.data)
+    ld c,radio.action.next
     cp radio.skip
-    ld a,radio.action.next
-    jr z,@radio.stop
+    jr z,@radio.web
+    ld c,radio.action.stop
+    cp radio.web.stop
+    jr nz,@radio.keys
+ @radio.web:
+    ld a,c
+    jr @radio.stop
 
  @radio.keys:
     ld a,keyboard.bnm_symbol_space

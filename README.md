@@ -71,7 +71,7 @@ How the overlay works: it lists a folder by catching what ADOS's directory hook 
 
 #### Radio Station (ADOS and the samfpga board)
 
-With the samfpga board's comms port there (its ESP32 on Wi-Fi), every FAT folder's list starts with `(RADIO) Radio Station`. Choose it and the player plays random MODs one after another. The board's ESP32 finds them on Modland and keeps three ready in `\RADIO` on the card; the player asks for each over the comms port (`AT$RADIO` commands) and loads it as a chosen MOD.
+With the samfpga board's comms port there (its ESP32 on Wi-Fi), every FAT folder's list starts with `(RADIO) Radio Station`. Choose it and the player plays random MODs one after another. The board's ESP32 finds them on Modland and keeps three ready in `\RADIO` on the card; the player asks for each over the comms port (`AT$RADIO` commands) and loads it as a chosen MOD. The board's MOD Radio web page can drive it too: Start radio (with the player at its file list, in a folder on the card), Next tune (as N) and Stop radio (as ESC) send one byte each over the comms port (0x11, 0x10, 0x12).
 
 - A tune stops at its end. A `B` jump back to a position already played counts as the end (`disable.pos` 2, `next.position` in `tracker.s`). It also stops after 7 minutes at most.
 - While a tune plays:
@@ -85,7 +85,7 @@ With the samfpga board's comms port there (its ESP32 on Wi-Fi), every FAT folder
 
 SAMantha is an Amiga Paula-style four-channel sample player in the Tang Nano 20K expansion, on ports 0xC0 and 0xC1 ([register layout](docs/sample-engine.md)). It reads the samples straight from the external memory it provides and mixes them itself, so MODs play at full quality instead of the burst player's 10.4 kHz.
 
-- The device screen lists it as "SAMantha" and shows "absent" (and won't select it) unless the engine's identification register answers and external memory is fitted. When it is usable, the cursor starts on it, so it's the default.
+- The device screen lists it as "SAMantha" and shows "absent" (and won't select it) unless the engine's identification register answers and external memory is fitted. When it is usable, the player skips the device and PAL/NTSC screens and starts at the file list with SAMantha and PAL; hold any key while it loads to get the screens.
 - The tracker is unchanged apart from small hooks that record each channel's note starts, period, volume and sample (`se.channels` in `memory.i`, patched in by `se.patch` at init).
 - For this device `burstplayer.create` still makes a screen-device burst player for its tables and helper routines, then `engine.setup` (`src/devices/engine.i`) replaces its run time: a 50 Hz frame interrupt that sets the frame palette and screen, calls the tracker, then sends the channels to the engine.
 - The run time keeps ProTracker's sample start and length per channel, so sample offset (9xx) behaves as on the Amiga (it carries over to later notes without an instrument number, and an offset past the end leaves one word). Effect E0x switches the engine's Amiga filter.

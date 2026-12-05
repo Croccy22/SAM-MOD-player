@@ -38,6 +38,7 @@ device.start:
 
     call @check.memory
     call @init.screen
+    call engine.auto                ; SAMantha, no key held: on to device.go
 
 @loop:
 
@@ -45,6 +46,8 @@ device.start:
     call @select.speed
 
     jr z,@-loop
+
+device.go:
 
     call cls
 

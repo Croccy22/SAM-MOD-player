@@ -344,6 +344,9 @@ def demo_tests():
             break
     ok &= check("demo: the board's skip byte stops it, action next (as N)", stopped and m.memory[action] == 1 and not rx)
     m.memory[action] = 0
+    rx[:] = [0x12]                                          # the web page's Stop
+    ok &= check("demo: the board's stop byte stops it, action stop (as ESC)", not call("radio.demo.poll") and m.memory[action] == 2 and not rx)
+    m.memory[action] = 0
     keys["esc"] = True
     ok &= check("demo: ESC stops it, action stop", not call("radio.demo.poll") and m.memory[action] == 2)
     keys["esc"] = False
@@ -479,10 +482,78 @@ def listing_order_tests():
     return ok
 
 
+def web_control_tests():
+    """The board's web page driving the player (5 Dec 2026): Start radio at the
+    file list (radio.browse), and SAMantha skipping the device screens (engine.auto)."""
+    ok = True
+    s = ready_sam(Esp())
+    m, L = s.m, s.ls
+    rx, keys = [], {"held": False, "esc": False}
+
+    def inp(port):
+        p, row = port & 0xff, port >> 8
+        if p == 196:
+            return 0x66 | (1 if rx else 0)
+        if p == 197:
+            return rx.pop(0) if rx else 0
+        if p == 0xf9 and row == 0xf7:
+            return 0xff & ~0x20 if keys["esc"] else 0xff
+        if p == 0xfe and row == 0x00:
+            return 0xff & ~0x04 if keys["held"] else 0xff
+        return 0xff
+    m.set_input_callback(inp)
+
+    def run(entry, stops):
+        sp = STACK - 4                                      # cursor.lp's return, then ours
+        for i, w in enumerate((0xfffe, 0xfffc)):
+            m.memory[sp + 2 * i], m.memory[sp + 2 * i + 1] = w & 0xff, w >> 8
+        m.sp, m.pc = sp, L[entry]
+        for b in list(stops) + [0xfffe, 0xfffc]:
+            m.set_breakpoint(L[b] if isinstance(b, str) else b)
+        for _ in range(100000):
+            m.run()
+            for b in stops:
+                if m.pc == L[b]:
+                    return b, m.sp
+            if m.pc in (0xfffe, 0xfffc):
+                return ("ret" if m.pc == 0xfffe else "ret2"), m.sp
+        raise RuntimeError(entry)
+
+    top = L["loader.radio.top"]
+    m.memory[top] = 1
+    rx[:] = [0x11]
+    where, sp = run("radio.browse", ["select.key", "loader.quit"])
+    ok &= check("file list: Start radio chooses the Radio Station (entry 0)", where == "select.key" and m.c == 0 and sp == STACK - 2 and not rx, f"{where} c={m.c} sp={sp:04x}")
+    rx[:] = [0x0d, 0x0a, ord("O"), ord("K")]
+    results = [run("radio.browse", ["select.key", "loader.quit"])[0] for _ in range(4)]
+    ok &= check("file list: other bytes from the board dropped", results == ["ret"] * 4 and not rx, str(results))
+    m.memory[top] = 0
+    rx[:] = [0x11]
+    where, _ = run("radio.browse", ["select.key", "loader.quit"])
+    ok &= check("file list: Start radio ignored with no Radio Station listed", where == "ret" and not rx, where)
+    keys["esc"] = True
+    where, sp = run("radio.browse", ["select.key", "loader.quit"])
+    ok &= check("file list: ESC still quits", where == "loader.quit" and sp == STACK - 2, where)
+    keys["esc"] = False
+
+    # engine.auto, called from device.start after the device screen is drawn
+    fitted, spd, dev = L["engine.fitted"], L["device.speed"], L["device.device"]
+    for is_fitted, held, want in ((1, False, "device.go"), (1, True, "ret"), (0, False, "ret")):
+        m.memory[fitted] = is_fitted
+        m.memory[spd] = 1
+        keys["held"] = held
+        where, sp = run("engine.auto", ["device.go"])
+        good = where == want and (want != "device.go" or (m.memory[spd] == 0 and sp == STACK - 2))
+        ok &= check(f"device screens: SAMantha {'fitted' if is_fitted else 'absent'}, key {'held' if held else 'not held'} -> {want}", good, f"{where} speed={m.memory[spd]}")
+    keys["held"] = False
+    return ok
+
+
 def main():
     ok = loader_tests()
     ok &= listing_tests()
     ok &= listing_order_tests()
+    ok &= web_control_tests()
     ok &= demo_tests()
     ok &= tracker_tests()
     print("ALL RADIO CHECKS PASS" if ok else "SOME RADIO CHECKS FAILED")

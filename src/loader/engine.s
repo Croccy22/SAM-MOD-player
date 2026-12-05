@@ -27,6 +27,26 @@ engine.detect:
     ret
 
 ;-------------------------------------------------------------------------------
+engine.auto:
+
+ ; SAMantha usable and no key held while loading: SAMantha and PAL without the
+ ; device and speed screens (owner, 5 Dec 2026), so the player starts straight
+ ; at the file list. Hold any key for the screens.
+
+    ld a,(engine.fitted)
+    or a
+    ret z
+    xor a                           ; every keyboard row at once
+    in a,(port.keyboard)
+    and %00011111
+    cp %00011111
+    ret nz                          ; a key held
+    xor a                           ; speed.pal
+    ld (device.speed),a
+    pop hl                          ; (device.start's return)
+    jp device.go
+
+;-------------------------------------------------------------------------------
 engine.unusable:
 
  ; output:

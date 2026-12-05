@@ -26,6 +26,8 @@ radio.port.status:      equ 196         ; the board's comms port: status / contr
 radio.port.data:        equ 197
 radio.status.txe:       equ %00000010
 radio.status.rxr:       equ %00000001
+radio.web.start:        equ 0x11        ; from the board: its web page's Start radio
+                                        ; (0x10 Next and 0x12 Stop: demo.s)
 
 ;-------------------------------------------------------------------------------
 radio.present:
@@ -37,6 +39,36 @@ radio.present:
     and %11000100
     cp  %01000100
     ret
+
+;-------------------------------------------------------------------------------
+radio.browse:
+
+ ; the file list's keys (loader.s cursor.lp): ESC, and the board's web page's
+ ; Start radio, taken as the Radio Station chosen (owner, 5 Dec 2026). Other
+ ; bytes from the board are dropped.
+
+    ld a,keyboard.caps_tab_esc
+    in a,(port.status)
+    bit 5,a
+    jr nz,@no.esc
+    pop hl                          ; (cursor.lp's return)
+    jp loader.quit
+
+ @no.esc:
+    call radio.present
+    ret nz
+    in a,(radio.port.status)
+    rra                             ; radio.status.rxr
+    ret nc
+    in a,(radio.port.data)
+    cp radio.web.start
+    ret nz
+    ld a,(loader.radio.top)         ; the Radio Station listed (first)
+    or a
+    ret z
+    pop hl
+    ld c,0
+    jp select.key
 
 ;-------------------------------------------------------------------------------
 radio.start:

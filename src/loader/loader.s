@@ -553,10 +553,7 @@ loader:
 
     call cursor.select
 
-    ld a,keyboard.caps_tab_esc
-    in a,(port.status)
-    bit 5,a
-    jp z,loader.quit
+    call radio.browse       ; ESC, and the board's Start radio (radio.s)
 
     call scan.keyboard.return
     jp nz,select.key
