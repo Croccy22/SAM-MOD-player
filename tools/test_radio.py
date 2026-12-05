@@ -261,6 +261,7 @@ def demo_tests():
     disable_pos, countint, maxpos = VAR + 54, VAR + 41, VAR + 56
     esp = Esp(echo=False)
     keys = {"f": False, "n": False, "esc": False}
+    rx = []                                                 # bytes from the board to the SAM
 
     m = z80.Z80Machine()
     # the demo file loads at demo.setup (0x6000); all but its start runs 0x8000
@@ -272,7 +273,9 @@ def demo_tests():
     def inp(port):
         p, row = port & 0xff, port >> 8
         if p == 196:
-            return 0x66
+            return 0x66 | (1 if rx else 0)
+        if p == 197:
+            return rx.pop(0) if rx else 0
         if p == 0xf9 and row == 0xf7:
             return 0xff & ~0x20 if keys["esc"] else 0xff
         if p == 0xfe and row == 0x7f:
@@ -326,6 +329,20 @@ def demo_tests():
     keys["n"] = True
     ok &= check("demo: N stops it, action next", not call("radio.demo.poll") and m.memory[action] == 1)
     keys["n"] = False
+    m.memory[action] = 0
+    rx[:] = list(b"\r\nOK\r\nFAV Artist - Title\r\n")       # answers: go by
+    while rx:
+        r = call("radio.demo.poll")
+        if not r:
+            break
+    ok &= check("demo: the board's answers go by, the tune plays on", r and m.memory[action] == 0)
+    rx[:] = list(b"OK\r\n\x10")                          # the web page's Next
+    stopped = False
+    for _ in range(8):
+        if not call("radio.demo.poll"):
+            stopped = True
+            break
+    ok &= check("demo: the board's skip byte stops it, action next (as N)", stopped and m.memory[action] == 1 and not rx)
     m.memory[action] = 0
     keys["esc"] = True
     ok &= check("demo: ESC stops it, action stop", not call("radio.demo.poll") and m.memory[action] == 2)
