@@ -713,12 +713,10 @@ demo:
     jr z,@exit
  @not.radio:
 
- ; scan esc
+ ; scan esc, space
 
     ld bc,0
-    ld a,keyboard.caps_tab_esc
-    in a,(port.status)
-    and %00100000
+    call key.back
     jr z,@exit
 
     ld a,(mstatus)    ;1=music stopped
@@ -751,7 +749,7 @@ demo:
 ;-------------------------------------------------------------------------------
 ; The Radio Station (loader/radio.s): the tune stops at its end (a "B" jump
 ; back ends it too: disable.pos 2, tracker.s next.position) or after
-; radio.demo.max.frames; ESC stops the radio, N plays the next tune, F keeps
+; radio.demo.max.frames; ESC or SPACE stops the radio, N plays the next tune, F keeps
 ; this one. The loader is told which through radio.action, the board (its
 ; ESP32) through the comms port: PLAYING once loaded, FAV for F. The board's
 ; web page can skip the tune or stop the radio too: the board sends
@@ -765,6 +763,22 @@ radio.web.stop:         equ 0x12            ; from the board: the web page's Sto
 radio.full.length:      equ 0x13            ; from the board: one of the card's own MODs (MOD Remote's
                                             ; folders): played to its end, no 7-minute limit
 
+key.back:
+
+ ; ESC or SPACE, the keys to go back
+ ; output:
+ ; - z = either is down
+
+    ld a,keyboard.caps_tab_esc
+    in a,(port.status)
+    and %00100000
+    ret z
+    ld a,keyboard.bnm_symbol_space
+    in a,(port.keyboard)
+    and %00000001
+    ret
+
+;-------------------------------------------------------------------------------
 radio.demo.start:
 
     ld a,(radio.on)
@@ -809,9 +823,7 @@ radio.demo.poll:
  ; output:
  ; - z = stop the tune now, radio.action says why
 
-    ld a,keyboard.caps_tab_esc
-    in a,(port.status)
-    and %00100000
+    call key.back
     ld a,radio.action.stop
     jr z,@radio.stop
 

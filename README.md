@@ -77,7 +77,7 @@ With the samfpga board's comms port there (its ESP32 on Wi-Fi), every FAT folder
 - While a tune plays:
   - **F** keeps it: the board moves it to `\MODS\FAVOURITES\Artist - Title.mod`;
   - **N** plays the next tune;
-  - **ESC** stops the radio and goes back to the file list.
+  - **ESC** or **SPACE** stops the radio and goes back to the file list. (SPACE does what ESC does everywhere in the player.)
 - The loader's side is `src/loader/radio.s`, in the multi-part code's 2K, with its variables (`radio.vars` in `memory.i`) shared with the demo. The demo's side is `radio.demo.start` and `radio.demo.poll`. The commands and the board's side are in samfpga's `docs/radio.md`.
 - `tools/test_radio.py` tests it in a Z80 emulator, with a pretend ESP32 on the comms port: the loader's radio, the demo's keys and time limit, and the end of a tune in `next.position`.
 

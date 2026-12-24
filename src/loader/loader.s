@@ -190,18 +190,14 @@ cursor.select:
 
 ;-------------------------------------------------------------------------------
 scan.escape:
-    ld a,keyboard.caps_tab_esc
-    in a,(port.status)
-    and %00100000
+    call key.back
     jr z,@still.esc
 
     xor a
     ret
 
     @still.esc:
-        ld a,keyboard.caps_tab_esc
-        in a,(port.status)
-        and %00100000
+        call key.back
         jr z,@still.esc
 
         ret

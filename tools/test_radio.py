@@ -80,6 +80,7 @@ class Sam:
         self.board = board
         self.esc_presses = 0            # ESC: pressed (and let go) after this many reads (0: never)
         self.esc_reads = 0
+        self.back = 0xf9                # which key that is: ESC (port F9) or SPACE (0xfe)
         self.statuses = []              # bottom-line texts (radio.status)
         m = self.m = z80.Z80Machine()
         mem = m.memory
@@ -115,10 +116,10 @@ class Sam:
             return 0x66 | (1 if self.esp.out else 0)        # ID 01, DTR, LINK, TXE (+ RXR)
         if p == 197:
             return self.esp.out.pop(0) if self.esp.out else 0
-        if p == 0xf9 and (port >> 8) == 0xf7:                # ESC row
+        if (p, port >> 8) == ((0xf9, 0xf7) if self.back == 0xf9 else (0xfe, 0x7f)):     # ESC's row or SPACE's
             self.esc_reads += 1
             if self.esc_presses and self.esc_reads >= self.esc_presses and self.esc_reads < self.esc_presses + 3:
-                return 0xff & ~0x20
+                return 0xff & ~(0x20 if self.back == 0xf9 else 0x01)
             return 0xff
         return 0xff
 
@@ -229,6 +230,23 @@ def loader_tests():
     ok &= check("ESC while waiting: OFF, back to the list", r == "loader" and esp.got[-1] == "AT$RADIO=OFF" and s.vars()[0] == 0, f"{r} {esp.got}")
     ok &= check("ESC while waiting: the wait shown", "No Wi-Fi" in s.statuses, str(s.statuses))
 
+    # ... and SPACE does the same
+    esp = Esp({"AT$RADIO=ON": ["RADIO ON"], "AT$RADIO=NEXT": ["WAIT No Wi-Fi"], "AT$RADIO=OFF": [""]})
+    s = ready_sam(esp)
+    s.back, s.esc_presses = 0xfe, 50
+    r = s.call("radio.start", [0])
+    ok &= check("SPACE while waiting: OFF, back to the list", r == "loader" and esp.got[-1] == "AT$RADIO=OFF" and s.vars()[0] == 0, f"{r} {esp.got}")
+
+    # the shared test of the keys (radio.s key.back; loader.s scan.escape waits for it to be let go)
+    for back, name in ((0xf9, "ESC"), (0xfe, "SPACE")):
+        s = ready_sam(Esp())
+        s.back, s.esc_presses = back, 1
+        s.call("scan.escape")
+        down = not (s.m.f & 0x40)
+        reads = s.esc_reads
+        s.call("scan.escape")
+        ok &= check(f"{name}: seen by the menus, once let go", down and reads == 4 and bool(s.m.f & 0x40), f"{down} {reads}")
+
     # 9. echo off and no results (ATE0 ATQ1): READY is still taken, after the quiet time
     esp = Esp({"AT$RADIO=ON": ["RADIO ON"], "AT$RADIO=NEXT": [READY]}, echo=False, results=False)
     s = ready_sam(esp, mb=0)
@@ -260,7 +278,7 @@ def demo_tests():
     on, action = ds["radio.on"], ds["radio.action"]
     disable_pos, countint, maxpos = VAR + 54, VAR + 41, VAR + 56
     esp = Esp(echo=False)
-    keys = {"f": False, "n": False, "esc": False}
+    keys = {"f": False, "n": False, "esc": False, "space": False}
     rx = []                                                 # bytes from the board to the SAM
 
     m = z80.Z80Machine()
@@ -279,7 +297,7 @@ def demo_tests():
         if p == 0xf9 and row == 0xf7:
             return 0xff & ~0x20 if keys["esc"] else 0xff
         if p == 0xfe and row == 0x7f:
-            return 0xff & ~0x08 if keys["n"] else 0xff
+            return 0xff & ~(0x08 if keys["n"] else 0) & ~(0x01 if keys["space"] else 0)
         if p == 0xfe and row == 0xfd:
             return 0xff & ~0x08 if keys["f"] else 0xff
         return 0xff
@@ -350,6 +368,10 @@ def demo_tests():
     keys["esc"] = True
     ok &= check("demo: ESC stops it, action stop", not call("radio.demo.poll") and m.memory[action] == 2)
     keys["esc"] = False
+    m.memory[action] = 0
+    keys["space"] = True
+    ok &= check("demo: SPACE stops it too, action stop", not call("radio.demo.poll") and m.memory[action] == 2)
+    keys["space"] = False
     m.memory[action] = 9
 
     # the time: 7 minutes of frames (countint wraps every 256)
@@ -563,7 +585,7 @@ def web_control_tests():
     ok = True
     s = ready_sam(Esp())
     m, L = s.m, s.ls
-    rx, keys = [], {"held": False, "esc": False}
+    rx, keys = [], {"held": False, "esc": False, "space": False}
 
     def inp(port):
         p, row = port & 0xff, port >> 8
@@ -573,6 +595,8 @@ def web_control_tests():
             return rx.pop(0) if rx else 0
         if p == 0xf9 and row == 0xf7:
             return 0xff & ~0x20 if keys["esc"] else 0xff
+        if p == 0xfe and row == 0x7f:
+            return 0xff & ~0x01 if keys["space"] else 0xff
         if p == 0xfe and row == 0x00:
             return 0xff & ~0x04 if keys["held"] else 0xff
         return 0xff
@@ -610,6 +634,10 @@ def web_control_tests():
     where, sp = run("radio.browse", ["select.key", "loader.quit"])
     ok &= check("file list: ESC still quits", where == "loader.quit" and sp == STACK - 2, where)
     keys["esc"] = False
+    keys["space"] = True
+    where, sp = run("radio.browse", ["select.key", "loader.quit"])
+    ok &= check("file list: SPACE quits too", where == "loader.quit" and sp == STACK - 2, where)
+    keys["space"] = False
 
     # engine.auto, called from device.start after the device screen is drawn
     fitted, spd, dev = L["engine.fitted"], L["device.speed"], L["device.device"]

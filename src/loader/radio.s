@@ -41,15 +41,30 @@ radio.present:
     ret
 
 ;-------------------------------------------------------------------------------
-radio.browse:
+key.back:
 
- ; the file list's keys (loader.s cursor.lp): ESC, and the board's web page's
- ; Start radio, taken as the Radio Station chosen (owner, 5 Dec 2026). Other
- ; bytes from the board are dropped.
+ ; ESC or SPACE, the keys to go back (here as loader.s has no room; this page is
+ ; in whenever they're read)
+ ; output:
+ ; - z = either is down
 
     ld a,keyboard.caps_tab_esc
     in a,(port.status)
-    bit 5,a
+    and %00100000
+    ret z
+    ld a,keyboard.bnm_symbol_space
+    in a,(port.keyboard)
+    and %00000001
+    ret
+
+;-------------------------------------------------------------------------------
+radio.browse:
+
+ ; the file list's keys (loader.s cursor.lp): ESC or SPACE, and the board's web page's
+ ; Start radio, taken as the Radio Station chosen (owner, 5 Dec 2026). Other
+ ; bytes from the board are dropped.
+
+    call key.back                   ; ESC or SPACE
     jr nz,@no.esc
     pop hl                          ; (cursor.lp's return)
     jp loader.quit
@@ -227,32 +242,21 @@ radio.pause:
 
  ; about a second
  ; output:
- ; - nz = ESC pressed (and let go)
+ ; - nz = ESC or SPACE pressed (and let go)
 
     ld b,2
     ld de,0
 
  radio.pause.loop:
 
-    ld a,keyboard.caps_tab_esc
-    in a,(port.status)
-    and %00100000
-    jr z,radio.pause.esc
+    call scan.escape                ; (loader.s: waits for it to be let go)
+    ret nz
     dec de
     ld a,d
     or e
     jr nz,radio.pause.loop
     djnz radio.pause.loop
     xor a
-    ret
-
- radio.pause.esc:
-
-    ld a,keyboard.caps_tab_esc
-    in a,(port.status)
-    and %00100000
-    jr z,radio.pause.esc
-    or 1
     ret
 
 ;-------------------------------------------------------------------------------
@@ -562,7 +566,7 @@ radio.screen:
     defb 0
     defm " N    next tune"
     defb 0
-    defm " ESC  stop the radio"
+    defm " ESC or SPACE  stop the radio"
     defb 0,0
 
 radio.attributes:

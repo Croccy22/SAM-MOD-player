@@ -33,7 +33,7 @@ show.help:
     defb 0,0
     defm "* Cursors: rewind/fast forward"
     defb 0,0
-    defm "* ESC: stop tune, load another"
+    defm "* ESC/SPACE: stop, load another"
     defb 0,0
     defm "* S: SAMantha stereo separation"
     defb 0,0
