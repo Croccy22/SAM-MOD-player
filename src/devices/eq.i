@@ -151,7 +151,7 @@ eq.code:
  @eq.pal.bars:
     inc a
     ld (@eq.lines),a
-    ld hl,0x2020                    ; the top segments: red
+    ld hl,0x0202                    ; the top segments: red (all as dim as the SAM has them)
  @eq.set.pens:
     ld a,l
     ld (frame.palette + 7),a
@@ -638,10 +638,9 @@ eq.line:
     ret
 
 @eq.line.list:                         ; after which line, pens 7 and 15 (the gap under a segment)
-    defb  4 * 8 + 5, 0x24           ; orange
-    defb  7 * 8 + 5, 0x0e           ; yellow
-    defb 10 * 8 + 5, 0x42           ; yellow green
-    defb 13 * 8 + 5, 0x0c           ; green
+    defb  4 * 8 + 5, 0x0a           ; dull red
+    defb  7 * 8 + 5, 0x06           ; yellow
+    defb 13 * 8 + 5, 0x04           ; green
     defb 0xff
 
 ;===============================================================================
