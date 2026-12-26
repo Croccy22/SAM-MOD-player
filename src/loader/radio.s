@@ -548,7 +548,7 @@ radio.screen:
 
     defm "SAM MOD player - Radio Station"
     defb 0,2
-    defm "Random MODs from Modland,"
+    defm "MODs from Modland or your card,"
     defb 0
     defm "through the SAM FPGA board."
     defb 0,2
