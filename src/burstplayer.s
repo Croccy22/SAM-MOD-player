@@ -3401,6 +3401,7 @@ list.device.properties:
     include "devices/quazar.i"
 
     include "devices/engine.i"
+    include "devices/eq.i"
 
 ;===============================================================
 mk.movecode:

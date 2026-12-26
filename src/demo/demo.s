@@ -245,6 +245,16 @@ demo:
 
     call keys.poll                  ; the web page's next key (keys.s)
 
+    call is.engine                  ; the equaliser (devices/eq.i), but not while paused
+    jr nz,@no.eq
+    ld a,(@ints.on+1)
+    or a
+    jr nz,@no.eq
+    ld a,(@trackon+1)
+    call eq.step
+    call nz,eq.numbers
+ @no.eq:
+
  @trackon:
     ld a,0
     cp @demo.samples
@@ -623,6 +633,8 @@ demo:
     cpl
     ld (set.palette+1),a
     call set.palette
+    call is.engine
+    call z,eq.palette
     ld a,1
 
   @not.c:
@@ -659,7 +671,32 @@ demo:
   @not.s:
     ld (@still.s+1),a
 
+ ; scan e - SAMantha only: the equaliser, on the tracker screen
+
+    ld a,keyboard.trewq
+    call keys.in
+    cpl
+    and %00000100
+    jr z,@not.e
+
+  @still.e:
+
+    ld a,0
+    or a
+    jr nz,@not.e
+
+    ld a,(@trackon+1)
+    cp @demo.tracker
+    call z,eq.key
+    ld a,1
+
+  @not.e:
+    ld (@still.e+1),a
+
   @skip.s:
+
+    call is.engine                  ; SAMantha doesn't use the volume tables, and the equaliser is there
+    jr z,@not.minus
 
  ; scan shift
 
@@ -755,6 +792,40 @@ demo:
     jp @demo.loop
 
 ;-------------------------------------------------------------------------------
+is.engine:
+
+ ; output: z = SAMantha plays
+
+    ld a,(bp.device)
+    cp bp.device.engine
+    ret
+
+is.engine.a:                        ; the same, a kept
+
+    push bc
+    ld b,a
+    call is.engine
+    ld a,b
+    pop bc
+    ret
+
+eq.numbers:
+
+ ; under the equaliser's bars: which channel each is
+
+    ld a,(eq.mode)
+    dec a
+    ld de,@eq.text.numbers
+    jr z,$+5
+    ld de,@eq.text.none
+    ld hl,screen + screen.24.rows * 21
+    ld b,32
+    jp print.de.b
+
+@eq.text.numbers:   defm "   1       2       3       4    "
+@eq.text.none:      defm "                                "
+
+;-------------------------------------------------------------------------------
 ; The Radio Station (loader/radio.s): the tune stops at its end (a "B" jump
 ; back ends it too: disable.pos 2, tracker.s next.position) or after
 ; radio.demo.max.frames; ESC stops the radio, N plays the next tune, F keeps
@@ -828,6 +899,8 @@ radio.demo.poll:
     ld (@radio.full),a              ; (not 0)
     jr @radio.keys
  @radio.not.full:
+    call is.engine.a
+    call z,eq.byte                  ; (the equaliser's setting; a is kept)
     ld c,radio.action.next
     cp radio.skip
     jr z,@radio.web

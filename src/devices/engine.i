@@ -16,6 +16,11 @@ engine.setup:
  ; device (that leaves the volume and pitch tables and the helper routines
  ; used by the tracker in place, everything after them is replaced)
 
+    ld hl,eq.source                 ; the equaliser, over the volume tables
+    ld de,volume.table
+    ld bc,eq.len
+    ldir
+
     ld hl,engine.runtime.source
     ld de,engine.runtime
     ld bc,engine.runtime.len
@@ -195,7 +200,7 @@ engine.interrupt:
 
     in a,(port.status)
     and frame.interrupt
-    jr nz,@not.frame                ; active low
+    jr nz,@line.interrupt           ; active low
 
     push bc
     push de
@@ -218,6 +223,8 @@ engine.interrupt:
     ld bc,16 * 0x100 + port.clut
     otdr
 
+    call eq.frame.lines
+
     in a,(port.vmpr)
     ld e,a
     ld a,(frame.screen)
@@ -235,6 +242,7 @@ engine.interrupt:
     ld a,(engine.tracker.page)      ; sample table in view
     out (port.hmpr),a
     call engine.flush
+    call eq.frame
 
     pop af
     out (port.hmpr),a
@@ -251,8 +259,15 @@ engine.interrupt:
     pop de
     pop bc
 
- @not.frame:
+ @frame.done:
 
+    pop af
+    ei
+    ret
+
+ @line.interrupt:                   ; (the equaliser's bars)
+
+    call eq.line
     pop af
     ei
     ret
@@ -434,7 +449,7 @@ engine.flush:
     ld a,(iy + st.engine.loop.len - st.engine.end + 1)
     out (port.sample_engine.data),a
 
-    ret
+    jp eq.hook.loop
 
  @entry.iy:
 
@@ -500,7 +515,8 @@ engine.flush:
     ld a,se.control.trigger
     out (port.sample_engine.data),a ; CONTROL
 
-    ret
+    ld hl,@work.start
+    jp eq.hook.note
 
  @stop:
 
@@ -509,6 +525,7 @@ engine.flush:
     out (port.sample_engine.index),a
     ld a,se.control.stop
     out (port.sample_engine.data),a
+    call eq.hook.stop
 
     jp @period.volume
 

@@ -93,6 +93,9 @@ show.pattern:
 
     call print.loop.status
 
+    call is.engine
+    call z,eq.show
+
     ld a,2
     ld (@pr.set+1),a
 
@@ -112,7 +115,7 @@ show.pattern:
 @text.volume:   defm "Vol: 000%  Speed: 00  Tempo: 000"
 @text.keys:     defm "F1-F6 1234 C <> P ESC -+ Loop:  "
 @text.keys.engine:
-                defm "F1-F6 1234 C <> P ESC S  Loop:  "
+                defm "F1-F6 1234 C <> P S E ESC Loop: "
 @text.author:   include "../constants/text.copyright.i"
                 defm "    "
                 include "../constants/text.version.i"
@@ -427,6 +430,9 @@ pattern.interrupt:
  ; input:
  ; - ix = pattern.row channel
  ; - hl = screen address
+
+    call is.engine
+    call z,eq.text                  ; (the scope's trace off these characters)
 
     ld a,(ix+0)             ; instrument hi
     ld d,a

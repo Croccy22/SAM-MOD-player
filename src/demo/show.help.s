@@ -35,7 +35,7 @@ show.help:
     defb 0,0
     defm "* ESC: stop, load another"
     defb 0,0
-    defm "* S: SAMantha stereo separation"
+    defm "* S: stereo, E: bars/scope/off"
     defb 0,0
     defm "* On F2/F3 screen, the first    "
     defm "  number is the sample length   "

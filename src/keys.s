@@ -19,6 +19,7 @@ keys.port:  equ 200                 ; 0 = no key, 0xff = no board
     ld hl,(@now)
     cp l
     in a,(port.keyboard)            ; (flags kept)
+ @row.end:
     jr nz,@not.row.k
     and h
  @not.row.k:
@@ -31,11 +32,7 @@ keys.port:  equ 200                 ; 0 = no key, 0xff = no board
     ld hl,(@now)
     cp l
     in a,(port.status)
-    jr nz,@not.row.s
-    and h
- @not.row.s:
-    pop hl
-    ret
+    jr @row.end
 
     assert $ == keys.back
 ; output: z = ESC is down
@@ -115,6 +112,7 @@ keys.port:  equ 200                 ; 0 = no key, 0xff = no board
     defb "8",  keyboard.67890,            %11111011
     defb "9",  keyboard.67890,            %11111101
     defb "C",  keyboard.vcxz_shift,       %11110111
+    defb "E",  keyboard.trewq,            %11111011
     defb "F",  keyboard.gfdsa,            %11110111
     defb "L",  keyboard.hjkl_return,      %11111101
     defb "N",  keyboard.bnm_symbol_space, %11110111

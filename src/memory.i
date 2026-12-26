@@ -115,6 +115,16 @@ volume.table:           equ ldir.far.buffer + @ldir.far.size    ; 32 volume tabl
 assert volume.table == 0x200
 @volume.table.size:     equ 0x20 * 0x100
 
+; with SAMantha the volume tables aren't used: the equaliser is there (devices/eq.i)
+
+    eq.show:                equ volume.table + 0    ; the tracker screen has been drawn
+    eq.step:                equ volume.table + 3    ; each pass of the demo's loop, a = the screen. nz = @eq.numbers
+    eq.key:                 equ volume.table + 6    ; E
+    eq.palette:             equ volume.table + 9    ; after a change of frame.palette
+    eq.byte:                equ volume.table + 12   ; a = a byte from the board (0x14-0x16: the setting it keeps)
+    eq.text:                equ volume.table + 15   ; a channel's row is about to be printed at hl
+    eq.mode:                equ volume.table + 18   ; 0 off, 1 bars, 2 scope
+
 pitch.table:            equ volume.table + @volume.table.size   ; 1024 pitches * 2 bytes = 2K
 @pitch.table.size:      equ 2 * 0x400
 
@@ -150,10 +160,10 @@ burstplayer.start:      equ 0x8000
     keys.base:              equ screen.free + 0x740 ; 0x9f40, up to screen.attributes: the web page's keys (keys.s)
         keys.in:                equ keys.base + 2   ; a = row -> port.keyboard
         keys.status:            equ keys.base + 14  ; a = row -> port.status
-        keys.back:              equ keys.base + 26  ; z = ESC
-        keys.return:            equ keys.base + 34  ; z = RETURN, or 0
-        keys.up:                equ keys.base + 50  ; let the web page's key go
-        keys.poll:              equ keys.base + 59  ; once a pass: the next key
+        keys.back:              equ keys.base + 23  ; z = ESC
+        keys.return:            equ keys.base + 31  ; z = RETURN, or 0
+        keys.up:                equ keys.base + 47  ; let the web page's key go
+        keys.poll:              equ keys.base + 56  ; once a pass: the next key
     screen.width:           equ 0x20
     multi.part.base:        equ 0x8000 + 0x3800 ; 2K for multi-part loader code (loader/multipart.s)
 
