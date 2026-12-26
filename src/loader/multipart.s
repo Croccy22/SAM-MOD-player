@@ -612,6 +612,7 @@ multi.part.error:
 ;-------------------------------------------------------------------------------
 multi.part.wait.return:
 
+    call keys.poll
     call scan.keyboard.return
     jr z,multi.part.wait.return
 

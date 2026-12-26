@@ -21,6 +21,8 @@ import z80
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
+import test_radio  # noqa: E402
+sys.path.insert(0, HERE)
 import split_mod  # noqa: E402
 
 PAGE_SCREEN, PAGE_LOADER, PAGE_DOS = 0x1e, 0x1f, 0x1d
@@ -141,6 +143,10 @@ class Sam:
         loader = open(os.path.join(ROOT, "obj", "loader"), "rb").read()
         self.internal[PAGE_SCREEN][0x3800:0x4000] = loader[:0x800]
         self.internal[PAGE_LOADER][0:len(loader) - 0x800] = loader[0x800:]
+
+        keys = bytearray(0xa000)                # (the web page's keys: keys.s, in the screen page)
+        test_radio.put_keys(keys)
+        self.internal[PAGE_SCREEN][0x1f40:0x2000] = keys[0x9f40:0xa000]
 
         dos = self.internal[PAGE_DOS]
         dos[0:2] = (0x8000 + DVARS).to_bytes(2, "little")
