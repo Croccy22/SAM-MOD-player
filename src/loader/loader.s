@@ -123,16 +123,17 @@ cursor.select:
     call @row.to.line
     call cursor.print
     pop bc
+    call keys.poll                  ; (the web page's next key: every menu comes through here)
 
     ld a,keyboard.cursors_cntrl
-    in a,(port.keyboard)
+    call keys.in
     bit 1,a
     jr z,@cursor.move.up
     bit 2,a
     jr z,@cursor.move.down
 
     ld a,keyboard.67890
-    in a,(port.keyboard)
+    call keys.in
     bit 1,a
     jr z,@cursor.move.up
     bit 2,a
@@ -190,14 +191,15 @@ cursor.select:
 
 ;-------------------------------------------------------------------------------
 scan.escape:
-    call key.back
+    call keys.back
     jr z,@still.esc
 
     xor a
     ret
 
     @still.esc:
-        call key.back
+        call keys.up
+        call keys.back
         jr z,@still.esc
 
         ret
@@ -205,33 +207,16 @@ scan.escape:
 ;-------------------------------------------------------------------------------
 scan.keyboard.return:
 
-    ld a,keyboard.hjkl_return
-    in a,(port.keyboard)
-    and %00001
+    call keys.return
     jr z,@still.return
 
-    ld a,keyboard.67890
-    in a,(port.keyboard)
-    and %00001
-    jr z,@still.0
-
-    @leave:
-        xor a
-        ret
+    xor a
+    ret
 
     @still.return:
-        ld a,keyboard.hjkl_return
-        in a,(port.keyboard)
-        and %00001
+        call keys.up
+        call keys.return
         jr z,@still.return
-
-        ret
-
-    @still.0:
-        ld a,keyboard.67890
-        in a,(port.keyboard)
-        and %00001
-        jr z,@still.0
 
         ret
 
@@ -258,54 +243,39 @@ scan.keyboard.return:
     scan.keyboard.left.right:
 
         ld a,keyboard.cursors_cntrl
-        in a,(port.keyboard)
+        call keys.in
         bit 3,a
-        jr z,@still.cursor.left
+        jr z,@left
         bit 4,a
-        jr z,@still.cursor.right
+        jr z,@still.left.right
 
         ld a,keyboard.67890
-        in a,(port.keyboard)
+        call keys.in
         bit 4,a
-        jr z,@still.6
+        jr z,@left
         bit 3,a
-        jr z,@still.7
+        jr z,@still.left.right
 
         xor a
         ret
 
-    @still.cursor.left:
+    @left:
         set 7,c
+
+    @still.left.right:
+        call keys.up
         ld a,keyboard.cursors_cntrl
-        in a,(port.keyboard)
-        bit 3,a
-        jr z,@still.cursor.left
-
-        ret
-
-    @still.cursor.right:
-        ld a,keyboard.cursors_cntrl
-        in a,(port.keyboard)
-        bit 4,a
-        jr z,@still.cursor.right
-
-        ret
-
-    @still.6:
-        set 7,c
+        call keys.in
+        and %11000
+        cp  %11000
+        jr nz,@still.left.right
         ld a,keyboard.67890
-        in a,(port.keyboard)
-        bit 4,a
-        jr z,@still.6
+        call keys.in
+        and %11000
+        cp  %11000
+        jr nz,@still.left.right
 
-        ret
-
-    @still.7:
-        ld a,keyboard.67890
-        in a,(port.keyboard)
-        bit 3,a
-        jr z,@still.7
-
+        or a                        ; (nz)
         ret
 
 ;===============================================================
@@ -486,6 +456,7 @@ loader:
     call @print.drive.label
     call @print.files
 
+    call radio.keys.on
     call @still.esc ; to prevent immediate exit when escape used to exit "DEMO"
 
     ld b,4                  ; row
@@ -798,8 +769,30 @@ loader:
     ret
 
 ;-------------------------------------------------------------------------------
+radio.keys.on:
+
+ ; (here, as radio.s's page is full) the web page's keys come to the player (keys.s) from now on, every one; radio.keys.off: no longer.
+ ; Said again at each file list, in case the board has restarted
+
+    ld a,"3"
+    jr radio.keys.say
+
+radio.keys.off:
+
+    ld a,"0"
+
+ radio.keys.say:
+
+    ld (radio.cmd.keys.how),a
+    call radio.present
+    ret nz
+    ld hl,radio.cmd.keys
+    jp radio.send
+
+;-------------------------------------------------------------------------------
 loader.quit:
 
+    call radio.keys.off
     xor a
     out (port.lmpr),a
     rst 0

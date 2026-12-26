@@ -243,6 +243,8 @@ demo:
 
 @demo.loop:
 
+    call keys.poll                  ; the web page's next key (keys.s)
+
  @trackon:
     ld a,0
     cp @demo.samples
@@ -306,8 +308,9 @@ demo:
 
  ; scan cursor left / right
 
-    ld bc,keyboard.cursors_cntrl * 256 + port.keyboard
-    in c,(c)
+    ld a,keyboard.cursors_cntrl
+    call keys.in
+    ld c,a
     bit 3,c
     jr nz,@not.left
 
@@ -359,8 +362,9 @@ demo:
 
  ; scan 1 2 3 4
 
-    ld bc,keyboard.12345 * 256 + port.keyboard
-    in c,(c)
+    ld a,keyboard.12345
+    call keys.in
+    ld c,a
     xor a
     bit 0,c
     jr nz,@not.key.1
@@ -453,9 +457,10 @@ demo:
 
   @key.p:
 
+    ld a,keyboard.yuiop
+    call keys.in
+    ld c,a
     xor a
-    ld bc,keyboard.yuiop * 256 + port.keyboard
-    in c,(c)
     bit 0,c
     jr nz,@not.key.p
 
@@ -489,12 +494,13 @@ demo:
   @still.p:
 
     ld hl,@trackon+1
-    ld a,(hl)
 
  ; scan f1 f2 f3
 
-    ld bc,keyboard.f3_f2_f1 * 256 + port.status
-    in c,(c)
+    ld a,keyboard.f3_f2_f1
+    call keys.status
+    ld c,a
+    ld a,(hl)
 
     bit 5,c
     jr nz,@not.f1
@@ -534,8 +540,10 @@ demo:
 
  ; scan f4 f5 f6
 
-    ld bc,keyboard.f6_f5_f4 * 256 + port.status
-    in c,(c)
+    ld a,keyboard.f6_f5_f4
+    call keys.status
+    ld c,a
+    ld a,(hl)
 
     bit 5,c
     jr nz,@not.f4
@@ -573,7 +581,7 @@ demo:
  ; scan l
 
     ld a,keyboard.hjkl_return
-    in a,(port.keyboard)
+    call keys.in
     cpl
     and %00000010
     jr z,@not.l
@@ -600,7 +608,7 @@ demo:
  ; scan c
 
     ld a,keyboard.vcxz_shift
-    in a,(port.keyboard)
+    call keys.in
     cpl
     and %00001000
     jr z,@not.c
@@ -627,7 +635,7 @@ demo:
     jr nz,@skip.s
 
     ld a,keyboard.gfdsa
-    in a,(port.keyboard)
+    call keys.in
     cpl
     and %00000010
     jr z,@not.s
@@ -656,7 +664,7 @@ demo:
  ; scan shift
 
     ld a,keyboard.vcxz_shift
-    in a,(port.keyboard)
+    call keys.in
     and %00000001
     ld bc,0x0040    ; delta 25%
     jr nz,$+5
@@ -665,7 +673,7 @@ demo:
  ; scan +
 
     ld a,keyboard.delete_plus_minus
-    in a,(port.status)
+    call keys.status
     and %01000000
     jr nz,@not.plus
 
@@ -687,7 +695,7 @@ demo:
  ; scan -
 
     ld a,keyboard.delete_plus_minus
-    in a,(port.status)
+    call keys.status
     and %00100000
     jr nz,@not.minus
     ld hl,(amplification.factor+1)
@@ -713,10 +721,10 @@ demo:
     jr z,@exit
  @not.radio:
 
- ; scan esc, space
+ ; scan esc
 
     ld bc,0
-    call key.back
+    call keys.back
     jr z,@exit
 
     ld a,(mstatus)    ;1=music stopped
@@ -726,7 +734,7 @@ demo:
     ; scan f9
 
     ld a,keyboard.f9_f8_f7
-    in a,(port.status)
+    call keys.status
     and %10000000
     jr nz,@not.f9
     inc bc             ;bc <> 0
@@ -749,7 +757,7 @@ demo:
 ;-------------------------------------------------------------------------------
 ; The Radio Station (loader/radio.s): the tune stops at its end (a "B" jump
 ; back ends it too: disable.pos 2, tracker.s next.position) or after
-; radio.demo.max.frames; ESC or SPACE stops the radio, N plays the next tune, F keeps
+; radio.demo.max.frames; ESC stops the radio, N plays the next tune, F keeps
 ; this one. The loader is told which through radio.action, the board (its
 ; ESP32) through the comms port: PLAYING once loaded, FAV for F. The board's
 ; web page can skip the tune or stop the radio too: the board sends
@@ -763,22 +771,6 @@ radio.web.stop:         equ 0x12            ; from the board: the web page's Sto
 radio.full.length:      equ 0x13            ; from the board: one of the card's own MODs (MOD Remote's
                                             ; folders): played to its end, no 7-minute limit
 
-key.back:
-
- ; ESC or SPACE, the keys to go back
- ; output:
- ; - z = either is down
-
-    ld a,keyboard.caps_tab_esc
-    in a,(port.status)
-    and %00100000
-    ret z
-    ld a,keyboard.bnm_symbol_space
-    in a,(port.keyboard)
-    and %00000001
-    ret
-
-;-------------------------------------------------------------------------------
 radio.demo.start:
 
     ld a,(radio.on)
@@ -823,7 +815,7 @@ radio.demo.poll:
  ; output:
  ; - z = stop the tune now, radio.action says why
 
-    call key.back
+    call keys.back
     ld a,radio.action.stop
     jr z,@radio.stop
 
@@ -848,7 +840,7 @@ radio.demo.poll:
 
  @radio.keys:
     ld a,keyboard.bnm_symbol_space
-    in a,(port.keyboard)
+    call keys.in
     and %00001000                   ; N
     ld hl,@radio.n.held
     jr nz,@radio.n.up
@@ -867,7 +859,7 @@ radio.demo.poll:
 
  @radio.f:
     ld a,keyboard.gfdsa
-    in a,(port.keyboard)
+    call keys.in
     and %00001000                   ; F
     ld hl,@radio.f.held
     jr nz,@radio.f.up

@@ -146,6 +146,14 @@ burstplayer.start:      equ 0x8000
     screen:                 equ 0x8000
     screen.free:            equ 0x8000 + 0x1800 ; 2K free memory
     screen.attributes:      equ screen + 0x2000
+
+    keys.base:              equ screen.free + 0x740 ; 0x9f40, up to screen.attributes: the web page's keys (keys.s)
+        keys.in:                equ keys.base + 2   ; a = row -> port.keyboard
+        keys.status:            equ keys.base + 14  ; a = row -> port.status
+        keys.back:              equ keys.base + 26  ; z = ESC
+        keys.return:            equ keys.base + 34  ; z = RETURN, or 0
+        keys.up:                equ keys.base + 50  ; let the web page's key go
+        keys.poll:              equ keys.base + 59  ; once a pass: the next key
     screen.width:           equ 0x20
     multi.part.base:        equ 0x8000 + 0x3800 ; 2K for multi-part loader code (loader/multipart.s)
 

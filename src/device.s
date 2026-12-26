@@ -38,6 +38,7 @@ device.start:
 
     call @check.memory
     call @init.screen
+    call radio.keys.on              ; (the web page's keys: loader/radio.s)
     call engine.auto                ; SAMantha, no key held: on to device.go
 
 @loop:

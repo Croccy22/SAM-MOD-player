@@ -35,6 +35,24 @@ def symbols(src, extra=()):
     return {n: int(v, 16) for n, v in table.items()}
 
 
+KEYS_SRC = """    org 0x9f40
+    include "../src/memory.i"
+    include "../src/ports/internal.i"
+    include "../src/ports/keyboard.i"
+    include "../src/keys.s"
+"""
+
+
+def put_keys(mem):
+    """keys.s where boot.s puts it: in the screen page, in section C."""
+    src, obj = os.path.join(ROOT, "obj", "keys_test.s"), os.path.join(ROOT, "obj", "keys_test")
+    open(src, "w").write(KEYS_SRC)
+    subprocess.run(["pyz80", "-s", ".", "--obj=" + obj, src], check=True, capture_output=True, cwd=ROOT)
+    code = open(obj, "rb").read()
+    assert 0x9f40 + len(code) <= 0xa000
+    mem[0x9f40:0x9f40 + len(code)] = code
+
+
 class Esp:
     """The board's ESP32 behind the comms port: lines in, answers out."""
 
@@ -89,6 +107,7 @@ class Sam:
         mem[0xc000:0xc000 + len(loader) - 0x800] = loader[0x800:]
         fdr = self.ls["fat.disk.read"]
         mem[fdr:fdr + len(ados)] = ados
+        put_keys(mem)
         mem[self.ls["loader.ram"]] = (mb * 4 if mb else 0) + (2 if ram512 else 1)
         self.ads = symbols("src/loader/ados.s", ["--importfile=obj/loader.sym"])
         m.set_output_callback(self.out)
@@ -230,22 +249,13 @@ def loader_tests():
     ok &= check("ESC while waiting: OFF, back to the list", r == "loader" and esp.got[-1] == "AT$RADIO=OFF" and s.vars()[0] == 0, f"{r} {esp.got}")
     ok &= check("ESC while waiting: the wait shown", "No Wi-Fi" in s.statuses, str(s.statuses))
 
-    # ... and SPACE does the same
-    esp = Esp({"AT$RADIO=ON": ["RADIO ON"], "AT$RADIO=NEXT": ["WAIT No Wi-Fi"], "AT$RADIO=OFF": [""]})
-    s = ready_sam(esp)
-    s.back, s.esc_presses = 0xfe, 50
-    r = s.call("radio.start", [0])
-    ok &= check("SPACE while waiting: OFF, back to the list", r == "loader" and esp.got[-1] == "AT$RADIO=OFF" and s.vars()[0] == 0, f"{r} {esp.got}")
-
-    # the shared test of the keys (radio.s key.back; loader.s scan.escape waits for it to be let go)
-    for back, name in ((0xf9, "ESC"), (0xfe, "SPACE")):
-        s = ready_sam(Esp())
-        s.back, s.esc_presses = back, 1
+    # SPACE did the same until 26 Dec 2026: not now
+    s = ready_sam(Esp())
+    for back, name, want in ((0xf9, "ESC", True), (0xfe, "SPACE", False)):
+        s.back, s.esc_presses, s.esc_reads = back, 1, 0
         s.call("scan.escape")
         down = not (s.m.f & 0x40)
-        reads = s.esc_reads
-        s.call("scan.escape")
-        ok &= check(f"{name}: seen by the menus, once let go", down and reads == 4 and bool(s.m.f & 0x40), f"{down} {reads}")
+        ok &= check(f"{name}: {'seen by the menus, once let go' if want else 'not a way back'}", down == want and s.esc_reads == (4 if want else 0), f"{down} {s.esc_reads}")
 
     # 9. echo off and no results (ATE0 ATQ1): READY is still taken, after the quiet time
     esp = Esp({"AT$RADIO=ON": ["RADIO ON"], "AT$RADIO=NEXT": [READY]}, echo=False, results=False)
@@ -287,6 +297,7 @@ def demo_tests():
     split = ds["demo.palette"] - 0x8000 - ds["demo.setup"]
     m.memory[ds["demo.setup"]:ds["demo.setup"] + split] = demo[:split]
     m.memory[ds["demo.palette"]:ds["demo.palette"] + len(demo) - split] = demo[split:]
+    put_keys(m.memory)
 
     def inp(port):
         p, row = port & 0xff, port >> 8
@@ -370,7 +381,7 @@ def demo_tests():
     keys["esc"] = False
     m.memory[action] = 0
     keys["space"] = True
-    ok &= check("demo: SPACE stops it too, action stop", not call("radio.demo.poll") and m.memory[action] == 2)
+    ok &= check("demo: SPACE doesn't stop it", call("radio.demo.poll") and m.memory[action] == 0)
     keys["space"] = False
     m.memory[action] = 9
 
@@ -636,7 +647,7 @@ def web_control_tests():
     keys["esc"] = False
     keys["space"] = True
     where, sp = run("radio.browse", ["select.key", "loader.quit"])
-    ok &= check("file list: SPACE quits too", where == "loader.quit" and sp == STACK - 2, where)
+    ok &= check("file list: SPACE doesn't quit", where == "ret", where)
     keys["space"] = False
 
     # the first file list tells the board the player has loaded (26 Dec 2026): once, the row (c) kept, no DTR
@@ -661,6 +672,44 @@ def web_control_tests():
         sent.clear()
         run("radio.browse", ["select.key", "loader.quit"])
         ok &= check("file list: not said again", not sent and not ctl, str(bytes(sent)))
+
+    # the web page's keys (keys.s, port 200): AT$KEYS=3 to have them all, =0 when we go
+    web = []
+
+    def inp2(port):
+        return (web.pop(0) if web else 0) if port & 0xff == 200 else inp(port)
+    m.set_input_callback(inp2)
+    for e, want in (("radio.keys.on", b"AT$KEYS=3\r"), ("radio.keys.off", b"AT$KEYS=0\r"), ("radio.keys.on", b"AT$KEYS=3\r")):
+        sent.clear()
+        run(e, [])
+        ok &= check(f"{e}: {want[:-1].decode()}", bytes(sent) == want and not ctl, str(bytes(sent)))
+
+    def code(entry, stop=()):
+        w = run(entry, stop)[0]
+        return w, not (m.f & 0x40)
+    web[:] = [27]
+    run("keys.poll", [])
+    ok &= check("web ESC: the file list quits", code("radio.browse", ["select.key", "loader.quit"])[0] == "loader.quit")
+    ok &= check("web ESC: taken once, let go at once", code("scan.escape")[1] and not code("scan.escape")[1])
+    for k, name in ((13, "RETURN"), (48, "0")):
+        web[:] = [k]
+        run("keys.poll", [])
+        ok &= check(f"web {name}: chooses, once", code("scan.keyboard.return")[1] and not code("scan.keyboard.return")[1])
+    for k, want in ((8, 0x81), (9, 0x01), (ord("6"), 0x81), (ord("7"), 0x01)):
+        web[:] = [k]
+        run("keys.poll", [])
+        m.bc = 0x0001
+        r1 = code("scan.keyboard.left.right")[1]
+        c = m.c
+        ok &= check(f"web key {k}: {'left' if want & 128 else 'right'}, once", r1 and c == want and not code("scan.keyboard.left.right")[1], f"c={c:02x}")
+    web[:] = [ord("x"), 0xff, 27, 27]
+    seen = []
+    for _ in range(7):
+        run("keys.poll", [])
+        run("keys.back", [])
+        seen.append(0 if m.f & 0x40 else 1)
+    ok &= check("web: other keys and no board ignored; the same key twice is two presses", seen == [1, 1, 0, 1, 0, 1, 1] and not web, str(seen))
+    m.set_input_callback(inp)
 
     # engine.auto, called from device.start after the device screen is drawn
     fitted, spd, dev = L["engine.fitted"], L["device.speed"], L["device.device"]

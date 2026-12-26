@@ -9,6 +9,7 @@
     include "memory.i"
     include "constants/opcodes.i"
     include "ports/internal.i"
+    include "ports/keyboard.i"
     include "constants/dos.i"
     include "constants/rom.i"
 
@@ -74,6 +75,8 @@
     cp 60                           ; ADOS 1.0 and later
     call nc,@load.ados
 
+    call @put.keys
+
     ld a,dvar.version
     call @get.dvar
     ld e,a
@@ -127,6 +130,39 @@
     ld a,page.loader
     ld hl,@file.ados
     jp @load.file.address
+
+;------------------------------------------------------------------------------
+@put.keys:
+
+ ; keys.s to the screen page (which goes in section B for it, as above)
+
+    in a,(port.lmpr)
+    ld c,a
+    ld a,page.screen - 1
+    call @fix.page
+    ld b,a
+    ld a,c
+    and %11100000
+    or b
+    ld hl,@keys.source
+    ld de,keys.base - 0x4000
+    ld b,c                          ; (interrupts are off, no stack use)
+    out (port.lmpr),a
+    ld a,b
+    ld bc,@keys.len
+    ldir
+    out (port.lmpr),a
+    ret
+
+@keys.source:
+
+    org keys.base
+
+    include "keys.s"
+
+@keys.len:  equ $ - keys.base
+
+    org @keys.source + @keys.len
 
 ;------------------------------------------------------------------------------
 @set.burstplayer.page:

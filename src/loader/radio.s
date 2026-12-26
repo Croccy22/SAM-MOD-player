@@ -43,30 +43,13 @@ radio.present:
     ret
 
 ;-------------------------------------------------------------------------------
-key.back:
-
- ; ESC or SPACE, the keys to go back (here as loader.s has no room; this page is
- ; in whenever they're read)
- ; output:
- ; - z = either is down
-
-    ld a,keyboard.caps_tab_esc
-    in a,(port.status)
-    and %00100000
-    ret z
-    ld a,keyboard.bnm_symbol_space
-    in a,(port.keyboard)
-    and %00000001
-    ret
-
-;-------------------------------------------------------------------------------
 radio.browse:
 
- ; the file list's keys (loader.s cursor.lp): ESC or SPACE, and the board's web page's
+ ; the file list's keys (loader.s cursor.lp): ESC, and the board's web page's
  ; Start radio, taken as the Radio Station chosen (owner, 5 Dec 2026). Other
  ; bytes from the board are dropped.
 
-    call key.back                   ; ESC or SPACE
+    call keys.back                  ; ESC
     jr nz,@no.esc
     pop hl                          ; (cursor.lp's return)
     jp loader.quit
@@ -255,13 +238,14 @@ radio.pause:
 
  ; about a second
  ; output:
- ; - nz = ESC or SPACE pressed (and let go)
+ ; - nz = ESC pressed (and let go)
 
-    ld b,2
+    ld b,1
     ld de,0
 
  radio.pause.loop:
 
+    call keys.poll
     call scan.escape                ; (loader.s: waits for it to be let go)
     ret nz
     dec de
@@ -574,7 +558,7 @@ radio.screen:
     defb 0
     defm " N    next tune"
     defb 0
-    defm " ESC or SPACE  stop the radio"
+    defm " ESC  stop the radio"
     defb 0,0
 
 radio.attributes:
@@ -587,6 +571,8 @@ radio.attributes:
 radio.cmd.on:       defm "AT$RADIO=ON,"
 radio.cmd.on.len:   equ $ - radio.cmd.on
 radio.cmd.hi:       defm "AT$RADIO=HI",0
+radio.cmd.keys:     defm "AT$KEYS="
+radio.cmd.keys.how: defm "3",0
 radio.cmd.next:     defm "AT$RADIO=NEXT",0
 radio.cmd.show:     defm "AT$SHOW=MUSIC",0
 radio.cmd.bad:      defm "AT$RADIO=BAD",0
