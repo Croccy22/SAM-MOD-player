@@ -152,14 +152,15 @@ burstplayer.start:      equ 0x8000
     ; the Radio Station (loader/radio.s): its variables at the end of that
     ; 2K, shared with the demo (which runs with the screen page in section C
     ; too, so it sees them at the same addresses)
-    radio.vars:             equ multi.part.base + 0x7f0 ; 0xbff0, up to loader.overlay
+    radio.vars:             equ multi.part.base + 0x7f9 ; 0xbff9, up to loader.overlay
         radio.on:               equ radio.vars + 0  ; 1 = the radio is playing
         radio.action:           equ radio.vars + 1  ; why the demo stopped: radio.action.*
             radio.action.ended:     equ 0           ;   the tune ended (or its time was up)
             radio.action.next:      equ 1           ;   N: the next tune
             radio.action.stop:      equ 2           ;   ESC: the radio off, back to the file list
         radio.load.vector:      equ radio.vars + 2  ; ADOS overlay: loads the MOD named at hl (ados.s)
-    radio.vars.len:         equ 4
+        radio.said:             equ radio.vars + 4  ; 1 = the board's been told the player has loaded (radio.browse)
+    radio.vars.len:         equ 5
 
     screen.24.rows:         equ ( 8 * screen.width )
     screen.32.rows:         equ ( 6 * screen.width )

@@ -7,6 +7,8 @@
 ; over the comms port (the board's ESP32 answers AT$RADIO commands, as its
 ; modem answers AT commands; samfpga docs/radio.md):
 ;
+;   AT$RADIO=HI      once, at the first file list: the player has loaded (the board's web
+;                    page waits for it after its Load MOD Player button)
 ;   AT$RADIO=ON,kb   the biggest MOD this SAM can load, in K
 ;   AT$RADIO=NEXT    -> READY \RADIO\R0001.MOD and INFO artist - title, or
 ;                       WAIT what's happening (then asked again)
@@ -72,6 +74,17 @@ radio.browse:
  @no.esc:
     call radio.present
     ret nz
+
+    ld hl,radio.said                ; the first time: tell the board we've loaded. DTR and the receive
+    bit 0,(hl)                      ; buffer are left alone (a Start radio may be waiting in it); the
+    jr nz,@said                     ; answer is dropped below
+    inc (hl)
+    push bc                         ; (c = the list's row)
+    ld hl,radio.cmd.hi
+    call radio.send
+    pop bc
+ @said:
+
     in a,(radio.port.status)
     rra                             ; radio.status.rxr
     ret nc
@@ -139,7 +152,7 @@ radio.give.up:
     jr nz,radio.give.up.key
     djnz radio.give.up.wait
  radio.give.up.key:
-    jp loader
+    jr radio.to.loader
 
 ;-------------------------------------------------------------------------------
 radio.failed:
@@ -206,10 +219,9 @@ radio.load:
     ld (radio.action),a
     push af                         ; the type, as select.key keeps it
     ld hl,(radio.load.vector)
-    ld (radio.load.jump + 1),hl
+    push hl
     ld hl,radio.path
- radio.load.jump:
-    jp 0                            ; (ados.s: back to loader, or on to file.loaded)
+    ret                             ; to the vector (ados.s: back to loader, or on to file.loaded)
 
 ;-------------------------------------------------------------------------------
 radio.stop:
@@ -218,6 +230,7 @@ radio.stop:
     call radio.ask
     xor a
     ld (radio.on),a
+ radio.to.loader:
     jp loader
 
 ;-------------------------------------------------------------------------------
@@ -332,31 +345,14 @@ radio.ask:
  ; ERROR (or two quiet seconds: ATQ1 drops those), noting what came
 
     push hl
-    xor a
-    ld hl,radio.got
-    ld b,radio.got.len
-
-    radio.ask.clear:
-        ld (hl),a
-        inc hl
-        djnz radio.ask.clear
+    ld hl,0
+    ld (radio.got),hl               ; (all four)
+    ld (radio.got + 2),hl
 
     ld a,%00000111                  ; empty the receive buffer, clear OVR, DTR on
     out (radio.port.status),a
     pop hl
-
-    radio.ask.send:
-        ld a,(hl)
-        or a
-        jr z,radio.ask.sent
-        call radio.put
-        inc hl
-        jr radio.ask.send
-
- radio.ask.sent:
-
-    ld a,13
-    call radio.put
+    call radio.send
 
     radio.ask.lines:
 
@@ -366,6 +362,22 @@ radio.ask:
         jr nz,radio.ask.lines
 
     ret
+
+;-------------------------------------------------------------------------------
+radio.send:
+
+ ; sends the command at hl (0-terminated) and a CR
+
+    ld a,(hl)
+    inc hl
+    or a
+    jr z,radio.send.end
+    call radio.put
+    jr radio.send
+
+ radio.send.end:
+
+    ld a,13                         ; (on into radio.put)
 
 ;-------------------------------------------------------------------------------
 radio.put:
@@ -419,10 +431,7 @@ radio.get.line:
     djnz radio.get.wait
     ld (hl),0                       ; quiet: a line not ended (ATQ1 leaves the
     ld a,c                          ; last one so) is taken as it is
-    or a
-    scf
-    ret z
-    or a
+    cp 1                            ; (carry: nothing came at all)
     ret
 
  radio.get.got:
@@ -468,8 +477,8 @@ radio.parse:
     ld de,radio.word.error
     call radio.match
     jr nz,radio.parse.ready
-    ld a,1
-    ld (radio.got.error),a
+    ld hl,radio.got.error           ; (0 before: 1)
+    inc (hl)
     xor a
     ret
 
@@ -528,9 +537,8 @@ radio.parse:
     ld de,radio.word.on
     call radio.match
     ret nz                          ; (anything else: the command's echo, ...)
-    ld a,1
-    ld (radio.got.on),a
-    or a                            ; (nz)
+    ld hl,radio.got.on              ; (0 before: 1, so nz)
+    inc (hl)
     ret
 
 ;-------------------------------------------------------------------------------
@@ -578,12 +586,14 @@ radio.attributes:
 
 radio.cmd.on:       defm "AT$RADIO=ON,"
 radio.cmd.on.len:   equ $ - radio.cmd.on
+radio.cmd.hi:       defm "AT$RADIO=HI",0
 radio.cmd.next:     defm "AT$RADIO=NEXT",0
 radio.cmd.show:     defm "AT$SHOW=MUSIC",0
 radio.cmd.bad:      defm "AT$RADIO=BAD",0
 radio.cmd.off:      defm "AT$RADIO=OFF",0
 
 radio.word.ok:      defm "OK",0
+radio.txt.error:    defm "The board said "   ; (on into ERROR)
 radio.word.error:   defm "ERROR",0
 radio.word.ready:   defm "READY ",0
 radio.word.wait:    defm "WAIT ",0
@@ -597,7 +607,6 @@ radio.txt.no.board:     defm "Needs the SAM FPGA board's Wi-Fi",0
 radio.txt.no.ados:      defm "The radio needs ADOS",0
 radio.txt.old.board:    defm "Update the board's ESP32",0
 radio.txt.no.answer:    defm "No answer from the board",0
-radio.txt.error:        defm "The board said ERROR",0
 
 ;-------------------------------------------------------------------------------
 ; work space: the end of the screen page's free 2K (ados.s uses its start
@@ -608,7 +617,6 @@ radio.got.ready:    equ radio.got + 0   ; READY came: radio.path
 radio.got.wait:     equ radio.got + 1   ; WAIT came: radio.text
 radio.got.on:       equ radio.got + 2   ; RADIO ON came
 radio.got.error:    equ radio.got + 3   ; ERROR came
-radio.got.len:      equ 4
 
 radio.cmd.buf:      equ radio.got + 0x10    ; "AT$RADIO=ON,4096" (20)
 radio.line:         equ radio.got + 0x40    ; 64 each

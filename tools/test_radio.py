@@ -639,6 +639,29 @@ def web_control_tests():
     ok &= check("file list: SPACE quits too", where == "loader.quit" and sp == STACK - 2, where)
     keys["space"] = False
 
+    # the first file list tells the board the player has loaded (26 Dec 2026): once, the row (c) kept, no DTR
+    # or buffer emptied (nothing written to the control port), and a Start radio already waiting still works
+    for t in (0, 1):
+        m.memory[top] = 1
+        m.memory[L["radio.said"]] = 0
+        sent, ctl = bytearray(), []
+
+        def outp(port, v):
+            p = port & 0xff
+            if p == 197:
+                sent.append(v)
+            elif p == 196:
+                ctl.append(v)
+        m.set_output_callback(outp)
+        rx[:] = [0x11] if t else []
+        m.bc = 0x0305
+        where, _ = run("radio.browse", ["select.key", "loader.quit"])
+        ok &= check(f"file list: AT$RADIO=HI at the first one{', a Start radio waiting kept' if t else ''}",
+                    bytes(sent) == b"AT$RADIO=HI\r" and not ctl and (where == "select.key" if t else where == "ret" and m.bc == 0x0305), f"{bytes(sent)} {ctl} {where} bc={m.bc:04x}")
+        sent.clear()
+        run("radio.browse", ["select.key", "loader.quit"])
+        ok &= check("file list: not said again", not sent and not ctl, str(bytes(sent)))
+
     # engine.auto, called from device.start after the device screen is drawn
     fitted, spd, dev = L["engine.fitted"], L["device.speed"], L["device.device"]
     for is_fitted, held, want in ((1, False, "device.go"), (1, True, "ret"), (0, False, "ret")):
