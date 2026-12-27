@@ -29,7 +29,7 @@ eq.code:
     assert $ == eq.text
     jp @eq.text
     assert $ == eq.mode
-    defb 0                          ; 0 off, 1 bars, 2 scope
+    defb 1                          ; 0 off, 1 bars, 2 scope. Bars unless the board says otherwise
 
 @eq.active:    defb 0                  ; the mode on the screen now
 @eq.shown:     defb 0                  ; 1 = the tracker screen is up
