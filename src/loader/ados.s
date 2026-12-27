@@ -80,49 +80,7 @@
     ld (@entry),de
 
  @again:
-    call @prepare
-
-    ld hl,(@chans)          ; catch the listing: the ROM's K and S channels
-    ld e,(hl)               ; (the first two) print through the same routine
-    inc hl
-    ld d,(hl)
-    ld (@chan.out+1),de
-    ld de,ib.cap
-    call @set.channels
-    ld hl,0x8000
-    ld (ib.cap.ptr),hl
-
-    call @uifa.clear
-    ld (ix + 1),"*"         ; everything in the current folder
-    rst 8
-    defb @hook.dir
-
- @chan.out:
-    ld de,0
-    call @set.channels
-
-    xor a
-    call ib.cap             ; the end
-
-    ; a SAM disk listing ends in "n files, nK free"
-
-    xor a
-    ld (@sam),a
-    ld hl,0x8000
-
-    @loop.sam:
-
-        call ib.line
-        jr z,@sam.checked
-        push hl
-        call @line.has.free
-        pop hl
-        jr nz,@-loop.sam
-
-        ld a,1
-        ld (@sam),a
-
- @sam.checked:
+    call @capture
 
     ld a,(@sam)             ; the first listing, in the player's own disk:
     ld hl,@first            ; out of it, to the folder last played from
@@ -243,6 +201,58 @@
     rst 8
     defb @hook.close
     jp @finish
+
+;-------------------------------------------------------------------------------
+@capture:
+
+ ; the current folder's listing, as text at 0x8000 in the mod page, and @sam =
+ ; whether it is a SAM disk's
+
+    call @prepare
+
+    ld hl,(@chans)          ; catch the listing: the ROM's K and S channels
+    ld e,(hl)               ; (the first two) print through the same routine
+    inc hl
+    ld d,(hl)
+    ld (@chan.out+1),de
+    ld de,ib.cap
+    call @set.channels
+    ld hl,0x8000
+    ld (ib.cap.ptr),hl
+
+    call @uifa.clear
+    ld (ix + 1),"*"         ; everything in the current folder
+    rst 8
+    defb @hook.dir
+
+ @chan.out:
+    ld de,0
+    call @set.channels
+
+    xor a
+    call ib.cap             ; the end
+
+    ; a SAM disk listing ends in "n files, nK free"
+
+    xor a
+    ld (@sam),a
+    ld hl,0x8000
+
+    @loop.sam:
+
+        call ib.line
+        jr z,@sam.checked
+        push hl
+        call @line.has.free
+        pop hl
+        jr nz,@-loop.sam
+
+        ld a,1
+        ld (@sam),a
+
+ @sam.checked:
+
+    ret
 
 ;-------------------------------------------------------------------------------
 @set.channels:
@@ -575,8 +585,22 @@
     inc a
     jr z,@up
 
+    ; the listing again: a tune loaded since the list was made went over it (the
+    ; list is shown again after a tune without reading the folder)
+
+    push hl
+    push ix
+    call @capture
+    di
+    pop ix
+    pop hl
+
     call ib.line
     call @parse.line
+    ld c,a
+    call @same.name         ; the folder has changed: the list again, never
+    jr nz,@relist           ; whatever @name had before
+    ld a,c
     dec a
     jr nz,@load
 
@@ -710,6 +734,48 @@
     exx
     cp 1
     ccf                     ; over 16M: no
+    ret
+
+;-------------------------------------------------------------------------------
+@same.name:
+
+ ; input:
+ ; - ix = loader.dir entry, c = @parse.line's result
+ ; output:
+ ; - z = @name is the entry's (as much of it as the list has). c kept
+
+    ld a,c
+    or a
+    jr z,@+nothing
+    push ix
+    pop de
+    dec a
+    jr nz,@+file
+    ld hl,@dir.title        ; (a folder's name is where a MOD's title goes)
+    add hl,de
+    ex de,hl
+ @file:
+    ld hl,@name
+    ld b,8
+
+    @loop:
+        ld a,(hl)
+        or a
+        jr nz,@+char
+        ld a," "            ; padded, as @copy.padded
+        dec hl
+     @char:
+        inc hl
+        ex de,hl
+        cp (hl)
+        ex de,hl
+        ret nz
+        inc de
+        djnz @-loop
+    ret                     ; (z)
+
+ @nothing:
+    inc a
     ret
 
 ;-------------------------------------------------------------------------------
