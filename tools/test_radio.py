@@ -188,6 +188,13 @@ def loader_tests():
     ok = True
     READY = "READY \\RADIO\\R0001.MOD\nINFO Jester - Elysium"
 
+    # 0. the pause between two asks really is about a second (it was half a minute from when keys.poll came into its loop, 27 Dec 2026)
+    s = ready_sam(Esp())
+    left = s.m.ticks_to_stop = 2_000_000_000
+    s.call("radio.pause")
+    secs = (left - s.m.ticks_to_stop) / 6e6                 # (a real SAM's a little slower: the screen's share of the memory)
+    ok &= check("the pause is about a second", 0.5 < secs < 1.5, f"{secs:.2f} s")
+
     # 1. no board: says so, back to the file list
     s = ready_sam(Esp(), board=False)
     r = s.call("radio.start", [0])

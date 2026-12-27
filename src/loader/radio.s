@@ -241,7 +241,7 @@ radio.pause:
  ; - nz = ESC pressed (and let go)
 
     ld b,1
-    ld de,0
+    ld de,2000                      ; (a pass is about 3000 T: keys.poll looks through all its keys)
 
  radio.pause.loop:
 
