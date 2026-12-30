@@ -123,7 +123,8 @@ assert volume.table == 0x200
     eq.palette:             equ volume.table + 9    ; after a change of frame.palette
     eq.byte:                equ volume.table + 12   ; a = a byte from the board (0x14-0x16: the setting it keeps)
     eq.text:                equ volume.table + 15   ; a channel's row is about to be printed at hl
-    eq.mode:                equ volume.table + 18   ; 0 off, 1 bars, 2 scope
+    eq.back:                equ volume.table + 18   ; ... and has been: hl as it was then
+    eq.mode:                equ volume.table + 21   ; 0 off, 1 bars, 2 scope
 
 pitch.table:            equ volume.table + @volume.table.size   ; 1024 pitches * 2 bytes = 2K
 @pitch.table.size:      equ 2 * 0x400

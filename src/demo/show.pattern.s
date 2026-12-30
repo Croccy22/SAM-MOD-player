@@ -432,7 +432,16 @@ pattern.interrupt:
  ; - hl = screen address
 
     call is.engine
-    call z,eq.text                  ; (the scope's trace off these characters)
+    jr nz,@print.channel.text
+    call eq.text                    ; (the scope's trace off these characters)
+    push hl
+    call @print.channel.text
+    ex (sp),hl
+    call eq.back                    ; (and back around the new ones)
+    pop hl
+    ret
+
+ @print.channel.text:
 
     ld a,(ix+0)             ; instrument hi
     ld d,a

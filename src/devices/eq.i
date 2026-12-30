@@ -8,7 +8,8 @@
 ;   characters wide, the top one held. A segment is its attributes' paper set to 7 (15 where the text is bright); those two
 ;   colours are changed down the screen by line interrupts, so they go from green to red
 ; - scope: what each channel is playing, 104 sample bytes, behind its own section, as pixels in ink 7 wherever there is no
-;   text on that line of a character. Two channels are redrawn a pass
+;   text on that line of a character. Two channels are redrawn a pass. The new trace is made in memory first, then each byte
+;   on the screen goes straight from the old one to it: nothing is wiped, so the TV never catches a gap
 
 eq.source:
 
@@ -28,6 +29,8 @@ eq.code:
     jp @eq.byte
     assert $ == eq.text
     jp @eq.text
+    assert $ == eq.back
+    jp @eq.back
     assert $ == eq.mode
     defb 1                          ; 0 off, 1 bars, 2 scope. Bars unless the board says otherwise
 
@@ -38,12 +41,18 @@ eq.code:
 @eq.lines:     defb 0                  ; 1 = line interrupts wanted
 
     @eq.pen:       equ 7
-    @eq.lists:     equ 0x1000          ; the scope's cells, 1K a channel
     @eq.ytab:      equ 0x2000          ; sample / 4 -> line (64)
     @eq.row:       equ 0x40            ; + line: line * 32, low bytes in ytab's page, high in buf's
-    @eq.buf:       equ 0x2180          ; the samples
-    @eq.blues:     equ 0x0f            ; page: a screen address's low byte -> its text's attribute
+    @eq.buf:       equ 0x2181          ; the samples, then their lines
+    @eq.blues:     equ 0x0e            ; page: a screen address's low byte -> its text's attribute
     @eq.width:     equ 104
+    @eq.buf.end:   equ @eq.buf + @eq.width - 0x2100 ; its low byte
+    @eq.cols:      equ @eq.width / 8
+    @eq.new.at:    equ 0x1000          ; the trace being made, empty but for that: 64 bytes a character column
+    @eq.new.len:   equ @eq.cols * 0x40
+    @eq.ranges:    equ @eq.new.at + @eq.new.len ; each column's first and last line: the 4 channels, then the new one
+    @eq.range.len: equ @eq.cols * 2
+    @eq.new.range: equ @eq.ranges + 4 * @eq.range.len
     @eq.segs:      equ 21
 
 ;-------------------------------------------------------------------------------
@@ -110,11 +119,20 @@ eq.code:
     ld hl,@eq.bar.state
     ld b,@eq.bar.state.len
     call @eq.zero
+    ld hl,@eq.new.at                   ; no trace
+    ld de,@eq.new.at + 1
+    ld bc,@eq.new.len - 1
+    ld (hl),0
+    ldir
+    inc hl
+    ld b,5 * @eq.cols                  ; no lines: first 63, last 0
+ @eq.no.lines:
+    ld (hl),63
+    inc hl
+    ld (hl),0
+    inc hl
+    djnz @eq.no.lines
     xor a
-    ld (@eq.lists + 0x001),a
-    ld (@eq.lists + 0x401),a
-    ld (@eq.lists + 0x801),a
-    ld (@eq.lists + 0xc01),a
     ld (@eq.sig + 0),a              ; and drawn anew
     ld (@eq.sig + 8),a
     ld (@eq.sig + 16),a
@@ -268,7 +286,7 @@ eq.code:
     push bc
     ld a,b
     dec a
-    call @eq.erase
+    call @eq.update                    ; to the new one, which is empty
     pop bc
     djnz @eq.clear.scope
     ret
@@ -581,26 +599,14 @@ eq.frame.lines:
     inc hl
     ld d,(hl)                       ; de = where it was, hl = its high byte
     push hl
-    ld hl,0 - @eq.y.lp - 1
-    add hl,de
-    ld a,h
-    or a
-    jr nz,@eq.redo.erase
-    ld a,l
-    cp @eq.y.end - @eq.y.lp - 1
-    ld de,@eq.y.redo
-    jr c,@eq.redo.it
-    pop hl
-    ret
- @eq.redo.erase:
-    ld hl,0 - @eq.erase.redo - 1
+    ld hl,0 - @eq.cell.lp - 1
     add hl,de
     ld a,h
     or a
     jr nz,@eq.redo.not
     ld a,l
-    cp @eq.erase.end - @eq.erase.redo - 1
-    ld de,@eq.erase.redo
+    cp @eq.cell.end - @eq.cell.lp - 1
+    ld de,@eq.cell.lp
     jr nc,@eq.redo.not
  @eq.redo.it:
     pop hl
@@ -752,11 +758,9 @@ eq.hook.stop:
  @eq.scope.new:
     call @eq.fill
     call @eq.make.ytab
+    call @eq.trace
     pop af
-    push af
-    call @eq.erase
-    pop af
-    jp @eq.trace
+    jp @eq.update
 
 ;-------------------------------------------------------------------------------
 @eq.follow:
@@ -1189,62 +1193,21 @@ eq.hook.stop:
     ret
 
 ;-------------------------------------------------------------------------------
-@eq.list.de:                        ; de = channel a's list: addresses, low byte first, to a high byte of 0
-    add a,a
-    add a,a
-    add a,@eq.lists / 0x100
-    ld d,a
-    ld e,0
-    ret
-
-@eq.erase:
-
- ; channel a's last trace off the screen
-
-    call @eq.list.de
-    ld b,@eq.blues
-    push de
- @eq.erase.lp:
-    ld a,(de)
-    ld l,a
-    inc e
-    ld a,(de)
-    or a
-    jr z,@eq.erase.done
-    ld h,a
-    inc de
- @eq.erase.redo:                    ; (to @eq.erase.end: as @eq.y.lp)
-    set 5,h
-    ld a,(hl)                       ; its attribute: still the trace?
-    cp @eq.pen
-    jr nz,@eq.erase.lp
-    res 5,h
-    ld (hl),0
- @eq.erase.end:
-    set 5,h
-    ld c,l
-    ld a,(bc)
-    ld (hl),a
-    jr @eq.erase.lp
- @eq.erase.done:
-    pop hl
-    inc l
-    ld (hl),a
-    ret
-
 @eq.cell.off:
 
- ; hl = screen address of a bit of the trace: it goes and the text's attribute comes back
+ ; hl = screen address of a bit of the trace: it goes and the text's attribute comes back. a kept
 
+    push af
     push bc
     ld b,@eq.blues
     ld c,l
     ld a,(bc)
     pop bc
+    ld (hl),0
     set 5,h
     ld (hl),a
     res 5,h
-    ld (hl),0
+    pop af
     ret
 
 @eq.blue:  defb 1,2,3,2,1,0,0,0        ; the demo's colours, 1
@@ -1252,154 +1215,260 @@ eq.hook.stop:
 ;-------------------------------------------------------------------------------
 @eq.trace:
 
- ; @eq.buf on channel a's section
+ ; @eq.buf -> the new trace
 
-    push af
+    ld hl,@eq.buf                   ; samples -> lines
+    ld d,@eq.ytab / 0x100
+    ld b,@eq.width
+ @eq.to.lines:
+    ld a,(hl)
+    rrca
+    rrca
+    and 0x3f
+    ld e,a
+    ld a,(de)
+    ld (hl),a
+    inc l
+    djnz @eq.to.lines
+
+    ld hl,@eq.buf
+    ld a,(hl)
+    dec l
+    ld (hl),a                       ; (the one before the first: the same)
+    inc l
+    ld de,@eq.new.at                   ; de = where the trace is: the column's 64 bytes, + line
+    ld e,a
+    ld ix,@eq.new.range
+    ld c,0x80
+
+ @eq.x.column:
+    defb 0xfd,0x63                  ; ld iyh,e: its first line
+    defb 0xfd,0x6b                  ; ld iyl,e: its last
+ @eq.x.lp:
+    ld a,(hl)                       ; from next to the last one to this one
+    dec l
+    sub (hl)
+    inc l
+    inc l                           ; (carry kept, zero not)
+    jr c,@eq.x.higher
+    or a
+    jr z,@eq.x.same
+    ld b,a
+ @eq.x.down:
+    inc e
+    ld a,(de)
+    or c
+    ld (de),a
+    djnz @eq.x.down
+    ld a,e
+    defb 0xfd,0xbd                  ; cp iyl
+    jr c,@eq.x.next
+    defb 0xfd,0x6f                  ; ld iyl,a
+    jr @eq.x.next
+ @eq.x.same:
+    ld a,(de)
+    or c
+    ld (de),a
+    jr @eq.x.next
+ @eq.x.higher:
+    neg
+    ld b,a
+ @eq.x.up:
+    dec e
+    ld a,(de)
+    or c
+    ld (de),a
+    djnz @eq.x.up
+    ld a,e
+    defb 0xfd,0xbc                  ; cp iyh
+    jr nc,@eq.x.next
+    defb 0xfd,0x67                  ; ld iyh,a
+ @eq.x.next:
+    rrc c
+    jr nc,@eq.x.lp
+
+    defb 0xfd,0x7c                  ; ld a,iyh
+    and 0x3f
+    ld (ix + 0),a
+    defb 0xfd,0x7d                  ; ld a,iyl
+    and 0x3f
+    ld (ix + 1),a
+    inc ix
+    inc ix
+    ld a,e
+    add a,0x40
+    ld e,a
+    jr nc,$+3
+    inc d
+    ld a,l
+    cp @eq.buf.end
+    jr nz,@eq.x.column
+    ret
+
+;-------------------------------------------------------------------------------
+@eq.update:
+
+ ; channel a's trace on the screen -> the new one, which is emptied
+
+    add a,a
     add a,a
     ld e,a
     ld d,0
     ld hl,@eq.sections
     add hl,de
-    ld a,(hl)
-    ld (@eq.base.lo),a
+    ld de,@eq.u.screen
+    ld bc,4
+    ldir
+    ld hl,@eq.new.at
+    ld (@eq.u.new),hl
+    ld hl,@eq.new.range
+    ld (@eq.u.new.range),hl
+    ld a,@eq.cols
+
+ @eq.u.column:
+    push af
+ @eq.u.new.range: equ $+1
+    ld hl,0
+    ld de,(@eq.u.range)
+    ld c,(hl)                       ; b, c = the new one's lines, last and first; and the range is empty again
+    ld (hl),63
     inc hl
-    ld a,(hl)
-    ld (@eq.base.hi),a
-    pop af
-    call @eq.list.de
+    ld b,(hl)
+    ld (hl),0
+    inc hl
+    ld (@eq.u.new.range),hl
+    ex de,hl
+    ld e,(hl)                       ; d, e = the old one's
+    ld (hl),c
+    inc hl
+    ld d,(hl)
+    ld (hl),b
+    inc hl
+    ld (@eq.u.range),hl
 
-    exx
-    ld hl,@eq.buf                   ; hl' = samples, de' = ytab, b' = the last line, c' = this one
-    ld d,@eq.ytab / 0x100
-    ld a,(hl)
-    rrca
-    rrca
-    and 0x3f
-    ld e,a
-    ld a,(de)
+    ld a,b                          ; apart: the new piece, then the old one, and not what's between
+    cp e
+    jr c,@eq.u.apart
+    ld a,d
+    cp c
+    jr c,@eq.u.apart
+    cp b                            ; else all of it in one go
+    jr nc,$+3
+    ld a,b
     ld b,a
-    exx
-    ld c,0x80
-    defb 0xdd,0x2e,@eq.width         ; ld ixl,@eq.width
-
- @eq.x.lp:
-    exx
-    ld a,(hl)
-    inc l
-    rrca
-    rrca
-    and 0x3f
-    ld e,a
-    ld a,(de)
+    ld a,e
+    cp c
+    jr nc,$+3
     ld c,a
-    sub b
-    jr z,@eq.x.same
-    jr c,@eq.x.higher
-    ld e,b                          ; from under the last one down to this
-    inc e
-    jr @eq.x.go
- @eq.x.higher:
-    neg                             ; from this down to over the last one
-    ld e,c
-    jr @eq.x.go
- @eq.x.same:
-    ld e,c
-    inc a
- @eq.x.go:
-    ld b,c                          ; a = how many, e = the first line
+    call @eq.piece
+    jr @eq.u.next
+ @eq.u.apart:
     push de
-    exx
-    pop hl
-    ld b,a
-    set 6,l                         ; @eq.row; h = ytab's page
+    call @eq.piece
+    pop bc
+    call @eq.piece
+
+ @eq.u.next:
+    ld de,0x40
+    ld hl,(@eq.u.new)
+    add hl,de
+    ld (@eq.u.new),hl
+    ld hl,@eq.u.screen                 ; (a section's first line starts a page: no carry)
+    inc (hl)
+    pop af
+    dec a
+    jr nz,@eq.u.column
+    ret
+
+@eq.piece:
+
+ ; a column's lines c to b (none if b < c)
+
+    ld a,b
+    sub c
+    ret c
+    inc a
+    defb 0xfd,0x6f                  ; ld iyl,a
+    ld b,0
+ @eq.u.new: equ $+1
+    ld hl,0
+    add hl,bc
+    ex de,hl
+    ld hl,@eq.ytab + @eq.row
+    add hl,bc
     ld a,(hl)
     inc h
     ld h,(hl)
- @eq.base.lo: equ $+1
-    add a,0
     ld l,a
- @eq.base.hi: equ $+1
-    ld a,0
-    adc a,h
-    ld h,a
+    ld bc,(@eq.u.screen)
+    add hl,bc
+    ld b,@eq.blues
 
- @eq.y.redo:
-    res 5,h
- @eq.y.lp:                          ; to @eq.y.end: done again from the start if the frame interrupt, which prints the
-    ld a,(hl)                       ; text, comes part way (@eq.redo). So its order matters
-    or a
-    jr z,@eq.y.new
+ @eq.cell.lp:                       ; to @eq.cell.end: done again from here if the frame interrupt, which prints the text,
+    ld a,(de)                       ; comes part way (@eq.redo). So its order matters, and nothing's on the stack
+    ld c,a
     set 5,h
     ld a,(hl)
-    res 5,h
     cp @eq.pen
-    jr nz,@eq.y.next                ; text: the trace goes behind it
+    jr z,@eq.cell.trace
+    ld a,c
+    or a
+    jr z,@eq.cell.end
+    res 5,h
     ld a,(hl)
-    or c
-    ld (hl),a
-    jr @eq.y.next
- @eq.y.new:
+    or a
+    jr nz,@eq.cell.end                 ; text: the trace goes behind it
     set 5,h
     ld (hl),@eq.pen
     res 5,h
     ld (hl),c
- @eq.y.end:
-    ld a,l
+    jr @eq.cell.end
+ @eq.cell.trace:
+    res 5,h
+    ld (hl),c
+    ld a,c
+    or a
+    jr nz,@eq.cell.end
+    set 5,h                         ; none here now: the text's attribute
+    ld c,l
+    ld a,(bc)
+    ld (hl),a
+ @eq.cell.end:
+    xor a
     ld (de),a
+    res 5,h
     inc e
-    ld a,h
-    ld (de),a
-    inc de
- @eq.y.next:
     ld a,l
     add a,screen.width
     ld l,a
     jr nc,$+3
     inc h
-    djnz @eq.y.lp
-
- @eq.y.done:
-    rrc c
-    jr c,@eq.x.cell
- @eq.x.next:
-    defb 0xdd,0x2d                  ; dec ixl
-    jp nz,@eq.x.lp
-
- @eq.x.done:
-    inc e
-    xor a
-    ld (de),a
+    defb 0xfd,0x2d                  ; dec iyl
+    jr nz,@eq.cell.lp
     ret
 
- @eq.x.cell:
-    ld hl,@eq.base.lo
-    inc (hl)                        ; (a section's first line starts a page: no carry)
-    ld a,d                          ; the list nearly full: that'll do (very noisy). A character's width adds 128 bytes at most
-    and 3
-    cp 3
-    jr nz,@eq.x.next
-    ld a,e
-    cp 0x70
-    jr c,@eq.x.next
-    jr @eq.x.done
+@eq.u.screen:  defw 0                  ; as @eq.sections
+@eq.u.range:   defw 0
 
-@eq.sections:                          ; channels 1 2 / 4 3
-    defw screen +  3 * screen.24.rows + 2
-    defw screen +  3 * screen.24.rows + 17
-    defw screen + 13 * screen.24.rows + 17
-    defw screen + 13 * screen.24.rows + 2
+@eq.sections:                          ; channels 1 2 / 4 3: the screen, the lines of the trace there now
+    defw screen +  3 * screen.24.rows + 2,  @eq.ranges + 0 * @eq.range.len
+    defw screen +  3 * screen.24.rows + 17, @eq.ranges + 1 * @eq.range.len
+    defw screen + 13 * screen.24.rows + 17, @eq.ranges + 2 * @eq.range.len
+    defw screen + 13 * screen.24.rows + 2,  @eq.ranges + 3 * @eq.range.len
 
 ;-------------------------------------------------------------------------------
 @eq.text:
 
- ; the interrupt is about to print a channel's row at hl: the trace off those characters. All registers kept
+ ; the interrupt is about to print a channel's row at hl: the trace off those characters, and kept. All registers kept
 
     push af
     ld a,(@eq.active)
     cp 2
     jr nz,@eq.text.x
     push bc
+    push de
     push hl
+    ld de,@eq.kept
     ld b,5
  @eq.text.line:
     push bc
@@ -1409,7 +1478,13 @@ eq.hook.stop:
     ld a,(hl)
     res 5,h
     cp @eq.pen
-    call z,@eq.cell.off
+    ld a,0
+    jr nz,@eq.text.none
+    ld a,(hl)
+    call @eq.cell.off
+ @eq.text.none:
+    ld (de),a
+    inc de
     inc l
     djnz @eq.text.cell
     ld a,l
@@ -1418,14 +1493,64 @@ eq.hook.stop:
     pop bc
     djnz @eq.text.line
     pop hl
+    pop de
     pop bc
  @eq.text.x:
     pop af
     ret
 
+;-------------------------------------------------------------------------------
+@eq.back:
+
+ ; ... and has printed it: the trace back where that left room. All registers kept
+
+    push af
+    ld a,(@eq.active)
+    cp 2
+    jr nz,@eq.back.x
+    push bc
+    push de
+    push hl
+    ld de,@eq.kept
+    ld b,5
+ @eq.back.line:
+    push bc
+    ld b,11
+ @eq.back.cell:
+    ld a,(de)
+    or a
+    jr z,@eq.back.next
+    ld c,a
+    ld a,(hl)
+    or a
+    jr nz,@eq.back.next
+    set 5,h
+    ld (hl),@eq.pen
+    res 5,h
+    ld (hl),c
+ @eq.back.next:
+    inc de
+    inc l
+    djnz @eq.back.cell
+    ld a,l
+    add a,screen.width - 11
+    ld l,a
+    pop bc
+    djnz @eq.back.line
+    pop hl
+    pop de
+    pop bc
+ @eq.back.x:
+    pop af
+    ret
+
+@eq.kept:      defs 5 * 11
+
 eq.len: equ $ - eq.code
 
     assert $ <= @eq.blues * 0x100
-    assert @eq.buf + 0x80 <= pitch.table
+    assert @eq.new.range + @eq.range.len <= @eq.ytab
+    assert @eq.new.at \ 0x100 == 0
+    assert @eq.buf + @eq.width <= pitch.table
 
     org eq.source + eq.len
